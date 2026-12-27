@@ -1,3 +1,4 @@
+import { shuffle } from "@/lib/game";
 import { CATEGORIES } from "@/lib/group";
 
 const SIZE = 5;
@@ -17,6 +18,14 @@ const LAYOUT = [
 ];
 
 export const CARTILLA_COLORS = LAYOUT.map((i) => CATEGORIES[i].color);
+
+export const CARTILLA_SIZE = SIZE;
+
+// Cada participante recibe una distribución distinta, con los mismos 5 colores por categoría.
+export function randomCardColors(): string[] {
+  const per = (SIZE * SIZE) / CATEGORIES.length;
+  return shuffle(CATEGORIES.flatMap((c) => Array.from({ length: per }, () => c.color)));
+}
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   ctx.beginPath();
