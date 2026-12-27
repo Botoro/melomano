@@ -78,6 +78,15 @@ function CardView({ sessionId }: { sessionId: string }) {
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
 
+  function reroll() {
+    setCard((c) => ({ ...c, colors: randomCardColors() }));
+  }
+
+  function limpiar() {
+    if (!window.confirm("Se borrarán todas tus marcas. ¿Limpiar la cartilla?")) return;
+    setCard((c) => ({ ...c, marks: Array(CELLS).fill(false) }));
+  }
+
   function toggle(index: number) {
     const marks = card.marks.map((m, i) => (i === index ? !m : m));
     if (completeLines(marks) > completeLines(card.marks)) setCelebrating(true);
@@ -141,6 +150,23 @@ function CardView({ sessionId }: { sessionId: string }) {
         </div>
       </div>
 
+      {!card.marks.some(Boolean) ? (
+        <button
+          type="button"
+          onClick={reroll}
+          className="rounded-full border border-violet/60 py-3 font-semibold text-foreground transition hover:bg-violet/20"
+        >
+          Nueva cartilla
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={limpiar}
+          className="rounded-full border border-line py-3 font-semibold text-muted transition hover:text-foreground"
+        >
+          Limpiar cartilla
+        </button>
+      )}
       <button
         type="button"
         onClick={() => setCard((c) => ({ ...c, answer: "" }))}
