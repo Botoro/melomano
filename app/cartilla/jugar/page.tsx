@@ -12,6 +12,21 @@ function storageKey(sessionId: string) {
   return `cartilla:${sessionId}`;
 }
 
+function completeLines(marks: boolean[]): number {
+  const n = CARTILLA_SIZE;
+  const at = (row: number, col: number) => marks[row * n + col];
+  const lines: boolean[][] = [];
+  for (let r = 0; r < n; r++) {
+    lines.push(Array.from({ length: n }, (_, c) => at(r, c)));
+  }
+  for (let c = 0; c < n; c++) {
+    lines.push(Array.from({ length: n }, (_, r) => at(r, c)));
+  }
+  lines.push(Array.from({ length: n }, (_, i) => at(i, i)));
+  lines.push(Array.from({ length: n }, (_, i) => at(i, n - 1 - i)));
+  return lines.filter((line) => line.every(Boolean)).length;
+}
+
 function freshCard(): Card {
   return { colors: randomCardColors(), marks: Array(CELLS).fill(false), answer: "" };
 }
@@ -50,6 +65,7 @@ function CardView({ sessionId }: { sessionId: string }) {
   const router = useRouter();
   const [card, setCard] = useState<Card>(() => loadCard(sessionId));
   const dirty = card.marks.some(Boolean) || card.answer.trim() !== "";
+  const [celebrating, setCelebrating] = useState(false);
 
   useEffect(() => {
     sessionStorage.setItem(storageKey(sessionId), JSON.stringify(card));
@@ -63,7 +79,9 @@ function CardView({ sessionId }: { sessionId: string }) {
   }, [dirty]);
 
   function toggle(index: number) {
-    setCard((c) => ({ ...c, marks: c.marks.map((m, i) => (i === index ? !m : m)) }));
+    const marks = card.marks.map((m, i) => (i === index ? !m : m));
+    if (completeLines(marks) > completeLines(card.marks)) setCelebrating(true);
+    setCard({ ...card, marks });
   }
 
   function leave() {
@@ -130,6 +148,31 @@ function CardView({ sessionId }: { sessionId: string }) {
       >
         Nueva ronda
       </button>
+      {celebrating && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+          onClick={() => setCelebrating(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-3xl border border-lime/60 bg-card p-6 text-center"
+            style={{ animation: "resultPop 0.5s ease-out" }}
+          >
+            <p className="text-sm font-bold tracking-[0.3em] text-lime">¡LÍNEA COMPLETA!</p>
+            <h3 className="mt-3 text-3xl font-black">¡GANASTE!!</h3>
+            <p className="mt-2 text-lg font-bold text-amber">ERES UN MELOMANIATICO</p>
+            <button
+              type="button"
+              onClick={() => setCelebrating(false)}
+              className="mt-6 w-full rounded-full bg-lime py-3 font-semibold text-background"
+            >
+              Seguir jugando
+            </button>
+          </div>
+        </div>
+      )}
     </Shell>
   );
 }

@@ -76,6 +76,19 @@ export function useSpotifyPlayer() {
     if (!deviceIdRef.current) throw new Error("El reproductor de Spotify no respondió");
   }, []);
 
+  const reconnect = useCallback(async () => {
+    const player = playerRef.current;
+    if (!player) throw new Error("El reproductor de Spotify todavía no está listo");
+    player.disconnect();
+    deviceIdRef.current = null;
+    const connected = await player.connect();
+    if (!connected) throw new Error("No se pudo reconectar el reproductor de Spotify");
+    for (let i = 0; i < 25 && !deviceIdRef.current; i++) {
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    if (!deviceIdRef.current) throw new Error("El reproductor de Spotify no respondió");
+  }, []);
+
   const play = useCallback(async (spotifyTrackId: string, startMs: number) => {
     const deviceId = deviceIdRef.current;
     if (!deviceId) throw new Error("El reproductor de la web no está activo");
@@ -85,15 +98,19 @@ export function useSpotifyPlayer() {
     const { accessToken } = await tokenRes.json();
     const headers = { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" };
 
-    const transfer = await fetch("https://api.spotify.com/v1/me/player", {
-      method: "PUT",
-      headers,
-      body: JSON.stringify({ device_ids: [deviceId], play: false }),
-    });
-    if (transfer.status === 404) {
-      throw new Error(
-        "Spotify no reconoce este reproductor. Cierra sesión en /api/auth/logout, vuelve a entrar y confirma que la cuenta tiene Premium.",
-      );
+    // Spotify tarda un momento en registrar el reproductor recién conectado: reintentamos antes de fallar.
+    for (let attempt = 0; ; attempt++) {
+      const transfer = await fetch("https://api.spotify.com/v1/me/player", {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({ device_ids: [deviceId], play: false }),
+      });
+      if (transfer.status !== 404) break;
+      if (attempt >= 4) {
+        throw new Error("El reproductor de Spotify todavía se está conectando. Pulsa de nuevo en unos segundos.");
+      }
+      if (attempt === 1) await playerRef.current?.connect();
+      await new Promise((r) => setTimeout(r, 1000));
     }
 
     const res = await fetch(`https://api.spotify.com/v1/me/player/play?device_id=${deviceId}`, {
@@ -125,5 +142,5 @@ export function useSpotifyPlayer() {
     await playerRef.current?.resume();
   }, []);
 
-  return { ensureDevice, play, pause, resume };
+  return { ensureDevice, reconnect, play, pause, resume };
 }

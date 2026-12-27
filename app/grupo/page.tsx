@@ -31,7 +31,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export default function GrupoPage() {
   const router = useRouter();
-  const { ensureDevice, play, pause, resume } = useSpotifyPlayer();
+  const { ensureDevice, reconnect, play, pause, resume } = useSpotifyPlayer();
+  const [reconnecting, setReconnecting] = useState(false);
   const [playlist, setPlaylist] = useState<{ id: string; name: string } | null>(null);
   const [tracks, setTracks] = useState<Track[]>([]);
   const [loadingTracks, setLoadingTracks] = useState(false);
@@ -142,6 +143,18 @@ export default function GrupoPage() {
     }
   }
 
+  async function reconectar() {
+    setError(null);
+    setReconnecting(true);
+    try {
+      await reconnect();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setReconnecting(false);
+    }
+  }
+
   async function togglePause() {
     setError(null);
     try {
@@ -240,18 +253,28 @@ export default function GrupoPage() {
           <p className="text-xs tracking-[0.2em] text-muted">PLAYLIST ACTIVA</p>
           <p className="truncate text-lg font-bold">{playlist.name}</p>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setPlaylist(null);
-            setTracks([]);
-            resetRound();
-          }}
-          disabled={locked}
-          className="shrink-0 rounded-full border border-line px-4 py-2 text-sm text-muted transition hover:text-foreground disabled:opacity-40"
-        >
-          Cambiar
-        </button>
+        <div className="flex shrink-0 gap-2">
+          <button
+            type="button"
+            onClick={reconectar}
+            disabled={locked || reconnecting}
+            className="rounded-full border border-violet/60 px-4 py-2 text-sm text-foreground transition hover:bg-violet/20 disabled:opacity-40"
+          >
+            {reconnecting ? "Reconectando…" : "Reconectar"}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setPlaylist(null);
+              setTracks([]);
+              resetRound();
+            }}
+            disabled={locked}
+            className="rounded-full border border-line px-4 py-2 text-sm text-muted transition hover:text-foreground disabled:opacity-40"
+          >
+            Cambiar
+          </button>
+        </div>
       </section>
 
       <div className="grid grid-cols-2 gap-2 rounded-full border border-line bg-card p-1">
