@@ -132,7 +132,7 @@ function CardView({ sessionId }: { sessionId: string }) {
           ))}
         </div>
 
-        <p className="text-center text-3xl font-black tracking-wide text-[#ff5c8a]">HITSTER</p>
+        <p className="text-center text-3xl font-black tracking-wide text-[#ff5c8a]">MELOMANIA</p>
 
         <div className="flex flex-col gap-2 rounded-2xl bg-[#f2f2f7] p-4">
           <label htmlFor="respuesta" className="text-xs font-semibold tracking-[0.2em] text-[#0a0a14]/60">

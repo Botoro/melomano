@@ -123,7 +123,7 @@ function GameView({ params }: { params: Promise<{ id: string }> }) {
   useEffect(() => {
     window.onSpotifyWebPlaybackSDKReady = () => {
       const player = new window.Spotify!.Player({
-        name: "Hitster Solitario",
+        name: "MeloMania",
         volume: 0.8,
         getOAuthToken: async (cb) => {
           const res = await fetch("/api/spotify/token");
@@ -342,7 +342,7 @@ function GameView({ params }: { params: Promise<{ id: string }> }) {
           </svg>
           Partidas
         </Link>
-        <span className="text-xs tracking-[0.2em] text-muted">HITSTER SOLITARIO</span>
+        <span className="text-xs tracking-[0.2em] text-muted">MELOMANIA</span>
       </header>
 
       <section className="flex flex-col gap-4">
@@ -425,7 +425,7 @@ function GameView({ params }: { params: Promise<{ id: string }> }) {
               />
               <div className="absolute left-1/2 top-1/2 flex h-[45%] w-[45%] -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center rounded-full bg-violet text-center text-[7px] font-semibold tracking-widest lg:h-24 lg:w-24 lg:text-[10px]">
                 <span className="text-2xl leading-none">♪</span>
-                <span className="mt-1">HITSTER</span>
+                <span className="mt-1">MELOMANIA</span>
               </div>
             </div>
 

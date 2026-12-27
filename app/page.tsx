@@ -198,7 +198,7 @@ export default function Home() {
   return (
     <main className="mx-auto flex w-full max-w-md flex-col gap-6 px-4 pb-16 pt-6">
       <header className="flex items-center justify-between">
-        <span className="text-xs tracking-[0.2em] text-muted">HITSTER SOLITARIO</span>
+        <span className="text-xs tracking-[0.2em] text-muted">MELOMANIA</span>
         <a
           href="/api/auth/logout"
           className="rounded-full border border-line bg-card px-4 py-2 text-sm text-foreground transition hover:border-violet/60"
@@ -365,7 +365,7 @@ function Hero() {
         />
         <div className="absolute left-1/2 top-1/2 flex h-14 w-14 -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center rounded-full bg-violet text-[8px] font-semibold tracking-widest">
           <span className="text-lg leading-none">♪</span>
-          <span className="mt-0.5">HITSTER</span>
+          <span className="mt-0.5">MELOMANIA</span>
         </div>
       </div>
       <p className="flex items-center gap-2 text-xs font-semibold tracking-[0.25em] text-violet-soft">

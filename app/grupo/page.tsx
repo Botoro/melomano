@@ -226,7 +226,7 @@ export default function GrupoPage() {
           Inicio
         </Link>
         <div className="flex items-center gap-3">
-          <span className="text-xs tracking-[0.2em] text-muted">HITSTER GRUPO</span>
+          <span className="text-xs tracking-[0.2em] text-muted">MELOMANIA GRUPO</span>
           <button
             type="button"
             onClick={() => {
@@ -509,7 +509,7 @@ function PlaylistPicker({
         >
           Inicio
         </Link>
-        <span className="text-xs tracking-[0.2em] text-muted">HITSTER GRUPO</span>
+        <span className="text-xs tracking-[0.2em] text-muted">MELOMANIA GRUPO</span>
       </header>
 
       <section className="flex flex-col gap-4 rounded-3xl border border-line bg-card p-5">

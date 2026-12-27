@@ -11,6 +11,10 @@ const PRESETS = [
   { id: "20kxyNTykQPlbmt15fiPqY", name: "Hitster Temazos" },
   { id: "0UY3oVANXRqflE5QjHhaH4", name: "Hitster - Summer Party Español" },
   { id: "1QY9CyIL36FDfzrwouPIPe", name: "Hitster - Latino" },
+  { id: "2cT61hYCfIkwHAyVMwej9D", name: "Hitster - Rock en Español" },
+  { id: "6VC9rrN0E9zseAZm9IrHic", name: "Hitster - Argentina" },
+  { id: "1euXEmzcKZG6cnfapATEFD", name: "Hitster - Bingo - México" },
+  
 ];
 
 export async function GET() {

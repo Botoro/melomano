@@ -29,7 +29,7 @@ export function useSpotifyPlayer() {
     const win = window as SpotifyWindow;
     win.onSpotifyWebPlaybackSDKReady = () => {
       const player = new win.Spotify!.Player({
-        name: "Hitster Grupo",
+        name: "MeloMania Grupo",
         volume: 0.8,
         getOAuthToken: async (cb) => {
           const res = await fetch("/api/spotify/token");

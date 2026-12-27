@@ -73,7 +73,7 @@ export function drawCartilla(canvas: HTMLCanvasElement, colors: string[]) {
   ctx.font = "bold 96px Arial, Helvetica, sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText("HITSTER", W / 2, gridBottom + 90);
+  ctx.fillText("MELOMANIA", W / 2, gridBottom + 90);
 
   ctx.fillStyle = "#f2f2f7";
   roundRect(ctx, MARGIN, gridBottom + 140, W - MARGIN * 2, H - gridBottom - 140 - MARGIN, 30);

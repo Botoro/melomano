@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Hitster Solitario",
+  title: "MeloMania",
   description: "Ordena canciones por año, en solitario.",
 };
 

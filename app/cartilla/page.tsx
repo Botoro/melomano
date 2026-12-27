@@ -48,9 +48,9 @@ export default function CartillaPage() {
     setBusy(true);
     try {
       const blob = await cartillaBlob(canvasRef.current);
-      const file = new File([blob], "cartilla-hitster.png", { type: "image/png" });
+      const file = new File([blob], "cartilla-melomania.png", { type: "image/png" });
       if (navigator.canShare?.({ files: [file] })) {
-        await navigator.share({ files: [file], title: "Cartilla Hitster" });
+        await navigator.share({ files: [file], title: "Cartilla MeloMania" });
       } else {
         download(blob);
       }
@@ -136,7 +136,7 @@ function download(blob: Blob) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = "cartilla-hitster.png";
+  a.download = "cartilla-melomania.png";
   a.click();
   URL.revokeObjectURL(url);
 }

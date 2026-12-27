@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { requestSpotifyToken, type SpotifyTokenResponse } from "@/lib/spotify/auth";
 
 const NAMES = {
-  profile: "hitster_profile",
+  profile: "melomania_profile",
   access: "sp_access",
   refresh: "sp_refresh",
   expires: "sp_expires",
