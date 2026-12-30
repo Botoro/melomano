@@ -7,14 +7,32 @@ export async function GET() {
   const profileId = await getProfileId();
   if (!profileId) return json({ error: "No autenticado" }, 401);
 
-  const { data, error } = await getDb()
+  const db = getDb();
+  const { data, error } = await db
     .from("games")
     .select("id, status, levels, initial_cards, failures, max_failures, created_at, playlists(name)")
     .eq("user_id", profileId)
     .order("created_at", { ascending: false });
   if (error) return json({ error: error.message }, 500);
 
-  return json({ games: data });
+  if (data.length === 0) return json({ games: [] });
+
+  const { data: placedTracks, error: placedTracksError } = await db
+    .from("game_tracks")
+    .select("game_id")
+    .in("game_id", data.map((game) => game.id))
+    .eq("is_initial", false)
+    .not("position", "is", null);
+  if (placedTracksError) return json({ error: placedTracksError.message }, 500);
+
+  const hitsByGame = new Map<string, number>();
+  for (const track of placedTracks) {
+    hitsByGame.set(track.game_id, (hitsByGame.get(track.game_id) ?? 0) + 1);
+  }
+
+  return json({
+    games: data.map((game) => ({ ...game, hits: hitsByGame.get(game.id) ?? 0 })),
+  });
 }
 
 export async function POST(request: Request) {

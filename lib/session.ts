@@ -8,6 +8,7 @@ const NAMES = {
   refresh: "sp_refresh",
   expires: "sp_expires",
   state: "sp_state",
+  returnTo: "sp_return_to",
 };
 
 const ONE_YEAR = 60 * 60 * 24 * 365;
@@ -23,8 +24,14 @@ export async function getProfileId(): Promise<string | null> {
   return (await cookies()).get(NAMES.profile)?.value ?? null;
 }
 
-export async function startLogin(state: string) {
-  (await cookies()).set(NAMES.state, state, { ...baseOptions, maxAge: 600 });
+export async function startLogin(state: string, returnTo = "/") {
+  const jar = await cookies();
+  jar.set(NAMES.state, state, { ...baseOptions, maxAge: 600 });
+  const safeReturnTo = returnTo === "/solitario" || returnTo === "/grupo" ? returnTo : "/";
+  jar.set(NAMES.returnTo, safeReturnTo, {
+    ...baseOptions,
+    maxAge: 600,
+  });
 }
 
 export async function readAndClearState(): Promise<string | null> {
@@ -32,6 +39,13 @@ export async function readAndClearState(): Promise<string | null> {
   const state = jar.get(NAMES.state)?.value ?? null;
   jar.delete(NAMES.state);
   return state;
+}
+
+export async function readAndClearLoginReturnTo(): Promise<string> {
+  const jar = await cookies();
+  const returnTo = jar.get(NAMES.returnTo)?.value;
+  jar.delete(NAMES.returnTo);
+  return returnTo === "/solitario" || returnTo === "/grupo" ? returnTo : "/";
 }
 
 export async function saveSession(profileId: string, tokens: SpotifyTokenResponse) {

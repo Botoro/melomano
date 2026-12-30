@@ -9,6 +9,7 @@ import { CATEGORIES, LEVELS, ROUND_MS, type Difficulty } from "@/lib/group";
 import { playStop, playTick, unlockSound } from "@/lib/sound";
 import { useSpotifyPlayer } from "@/lib/spotify/use-player";
 import { CartillasPanel } from "@/components/cartillas-panel";
+import { PlaylistPicker } from "@/components/playlist-picker";
 
 type Track = {
   id: string;
@@ -19,8 +20,7 @@ type Track = {
   durationMs: number;
   imageUrl: string | null;
 };
-type Playlist = { id: string; name: string; image: string | null };
-type Phase = "idle" | "spinning" | "playing" | "revealed";
+type Phase = "idle" | "preparing" | "spinning" | "playing" | "revealed";
 
 const DISC_BG =
   "conic-gradient(from 0deg, transparent 0deg, rgba(255,255,255,0.14) 35deg, transparent 80deg, transparent 180deg, rgba(255,255,255,0.08) 215deg, transparent 260deg), repeating-radial-gradient(circle at center, #15151f 0 2px, #0b0b12 3px 4px)";
@@ -30,12 +30,26 @@ const RING_LENGTH = 2 * Math.PI * 20;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+function formatTrackDuration(durationMs: number): string {
+  const totalSeconds = Math.floor(durationMs / 1000);
+  return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, "0")}`;
+}
+
 export default function GrupoPage() {
   const router = useRouter();
-  const { ensureDevice, reconnect, play, pause, resume } = useSpotifyPlayer();
+  const [playlist, setPlaylist] = useState<{ id: string; name: string } | null>(null);
+  const {
+    status: playerStatus,
+    playerError,
+    ensureDevice,
+    reconnect,
+    preparePlayback,
+    play,
+    pause,
+    resume,
+  } = useSpotifyPlayer(playlist !== null);
   const [reconnecting, setReconnecting] = useState(false);
   const [cartillasOpen, setCartillasOpen] = useState(false);
-  const [playlist, setPlaylist] = useState<{ id: string; name: string } | null>(null);
   const [tracks, setTracks] = useState<Track[]>([]);
   const [loadingTracks, setLoadingTracks] = useState(false);
   const [difficulty, setDifficulty] = useState<Difficulty>("facil");
@@ -47,7 +61,10 @@ export default function GrupoPage() {
   const [paused, setPaused] = useState(false);
   const [muted, setMuted] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [answerOpen, setAnswerOpen] = useState(false);
   const playedRef = useRef<Set<string>>(new Set());
+  const roundStartingRef = useRef(false);
+  const historyRecordedRef = useRef(false);
 
   const running = phase === "playing" && !paused && timeLeft > 0;
 
@@ -71,6 +88,7 @@ export default function GrupoPage() {
       if (!res.ok) throw new Error(data.error ?? "No se pudo cargar la playlist");
       if (data.tracks.length === 0) throw new Error("La playlist no tiene canciones");
       playedRef.current = new Set();
+      historyRecordedRef.current = false;
       setTracks(data.tracks);
       setPlaylist({ id, name: data.name });
       resetRound();
@@ -91,51 +109,75 @@ export default function GrupoPage() {
   }
 
   async function spin() {
-    if (tracks.length === 0) return;
+    if (tracks.length === 0 || roundStartingRef.current) return;
+    if (playerStatus !== "ready") {
+      setError("Conecta el reproductor de Spotify antes de empezar otra ronda.");
+      return;
+    }
+
+    roundStartingRef.current = true;
+    setAnswerOpen(false);
     setError(null);
     unlockSound();
-    const ready = ensureDevice();
-    ready.catch(() => {});
-    setPhase("spinning");
+    setPhase("preparing");
     setCategory(null);
     setSong(null);
     setPaused(false);
 
-    const n = CATEGORIES.length;
-    const target = Math.floor(Math.random() * n);
-    const steps = 20 + ((((target - 19) % n) + n) % n);
-    for (let i = 0; i < steps; i++) {
-      setActive(i % n);
-      if (!muted) playTick();
-      await sleep(70 + Math.round((i / steps) ** 3 * 260));
-    }
-    setCategory(target);
-    if (!muted) playStop();
-
-    let pool = tracks.filter((t) => !playedRef.current.has(t.id));
-    if (pool.length === 0) {
-      playedRef.current.clear();
-      pool = tracks;
-    }
-    const picked = pool[Math.floor(Math.random() * pool.length)];
-    playedRef.current.add(picked.id);
-    setSong(picked);
-    setTimeLeft(ROUND_MS);
-
     try {
-      await ready;
+      await preparePlayback();
+      setPhase("spinning");
+
+      const n = CATEGORIES.length;
+      const target = Math.floor(Math.random() * n);
+      const steps = 20 + ((((target - 19) % n) + n) % n);
+      for (let i = 0; i < steps; i++) {
+        setActive(i % n);
+        if (!muted) playTick();
+        await sleep(70 + Math.round((i / steps) ** 3 * 260));
+      }
+      setCategory(target);
+      if (!muted) playStop();
+
+      let pool = tracks.filter((t) => !playedRef.current.has(t.id));
+      if (pool.length === 0) {
+        playedRef.current.clear();
+        pool = tracks;
+      }
+      const picked = pool[Math.floor(Math.random() * pool.length)];
+      playedRef.current.add(picked.id);
+      setSong(picked);
+      setTimeLeft(ROUND_MS);
+
       await play(picked.spotifyTrackId, clipStartMs(picked.id, picked.durationMs));
       setPhase("playing");
+      if (!historyRecordedRef.current && playlist?.id) {
+        historyRecordedRef.current = true;
+        void fetch("/api/playlists/history", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ playlistId: playlist.id }),
+        })
+          .then((response) => {
+            if (!response.ok) historyRecordedRef.current = false;
+          })
+          .catch(() => {
+            historyRecordedRef.current = false;
+          });
+      }
     } catch (e) {
       setError((e as Error).message);
       setPhase("idle");
       setCategory(null);
       setSong(null);
+    } finally {
+      roundStartingRef.current = false;
     }
   }
 
   async function reveal() {
     setPhase("revealed");
+    setAnswerOpen(true);
     setPaused(false);
     setError(null);
     try {
@@ -188,32 +230,73 @@ export default function GrupoPage() {
   }
 
   function mainAction() {
-    if (phase === "idle" || phase === "revealed") return void spin();
+    if (phase === "idle" || phase === "revealed") {
+      if (playerStatus !== "ready") {
+        setError("Conecta el reproductor de Spotify antes de empezar otra ronda.");
+        return;
+      }
+      return void spin();
+    }
     if (phase === "playing") return void reveal();
   }
 
   if (!playlist) {
     return (
-      <PlaylistPicker
-        busy={loadingTracks}
-        error={error}
-        onPick={openPlaylist}
-      />
+      <main className="mx-auto flex w-full max-w-md flex-col gap-6 px-4 pb-16 pt-6">
+        <header className="flex items-center justify-between">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-2 rounded-full border border-line bg-card px-4 py-2 text-sm font-medium text-foreground transition hover:border-violet/60"
+          >
+            Inicio
+          </Link>
+          <span className="text-xs tracking-[0.2em] text-muted">MELOMANIA GRUPO</span>
+        </header>
+        <PlaylistPicker
+          title="JUGAR EN GRUPO"
+          subtitle="Elige la playlist de la ronda"
+          returnTo="/grupo"
+          continueLabel="Continuar al juego"
+          busy={loadingTracks}
+          error={error}
+          onPick={({ playlistId }) => openPlaylist(playlistId)}
+        />
+      </main>
     );
   }
 
-  const locked = phase === "spinning" || phase === "playing";
+  const locked = phase === "preparing" || phase === "spinning" || phase === "playing";
   const chosen = category !== null ? CATEGORIES[category] : null;
+  const chosenTitle = chosen?.titleByDifficulty?.[difficulty] ?? chosen?.title;
+  const chosenSub = chosen?.sub?.[difficulty];
+  const isDurationCategory = chosenTitle === "Duración";
+  const formattedDuration = song
+    ? song.durationMs > 0
+      ? formatTrackDuration(song.durationMs)
+      : "No disponible"
+    : null;
   const timeUp = phase === "playing" && timeLeft === 0;
   const spinningDisc = running;
+  const playerStatusLabel = {
+    loading: "Preparando reproductor…",
+    disconnected: "Reproductor listo para conectar",
+    connecting: "Conectando Spotify…",
+    ready: "Reproductor conectado",
+    error: "Reproductor desconectado",
+  }[playerStatus];
+  const needsSpotifyReauthorization = [error, playerError].some((message) =>
+    message?.toLowerCase().includes("invalid token scopes"),
+  );
   const mainLabel =
-    phase === "spinning"
-      ? "Girando…"
-      : phase === "playing"
-        ? "Revelar respuesta"
-        : phase === "revealed"
-          ? "Siguiente ronda"
-          : "Girar categorías";
+    phase === "preparing"
+      ? "Conectando Spotify…"
+      : phase === "spinning"
+        ? "Girando…"
+        : phase === "playing"
+          ? "Revelar respuesta"
+          : playerStatus !== "ready"
+            ? "Conecta Spotify para continuar"
+            : "Girar categorías";
 
   return (
     <main className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 pb-16 pt-4 lg:px-10 lg:pt-6">
@@ -261,16 +344,21 @@ export default function GrupoPage() {
         <div className="min-w-0">
           <p className="text-xs tracking-[0.2em] text-muted">PLAYLIST ACTIVA</p>
           <p className="truncate text-lg font-bold">{playlist.name}</p>
+          <p className="text-xs text-muted" aria-live="polite">{playerStatusLabel}</p>
         </div>
         <div className="flex shrink-0 gap-2">
-          <button
-            type="button"
-            onClick={reconectar}
-            disabled={locked || reconnecting}
-            className="rounded-full border border-violet/60 px-4 py-2 text-sm text-foreground transition hover:bg-violet/20 disabled:opacity-40"
-          >
-            {reconnecting ? "Reconectando…" : "Reconectar"}
-          </button>
+          {playerStatus !== "ready" && (
+            <button
+              type="button"
+              onClick={reconectar}
+              disabled={locked || reconnecting || playerStatus === "loading" || playerStatus === "connecting"}
+              className="rounded-full border border-violet/60 px-4 py-2 text-sm text-foreground transition hover:bg-violet/20 disabled:opacity-40"
+            >
+              {reconnecting || playerStatus === "loading" || playerStatus === "connecting"
+                ? "Conectando…"
+                : "Reintentar conexión"}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -305,6 +393,7 @@ export default function GrupoPage() {
       <section className="grid grid-cols-2 gap-2 sm:grid-cols-5 sm:gap-3">
         {CATEGORIES.map((c, i) => {
           const isActive = active === i;
+          const title = c.titleByDifficulty?.[difficulty] ?? c.title;
           const sub = c.sub?.[difficulty];
           return (
             <div
@@ -320,7 +409,7 @@ export default function GrupoPage() {
                 boxShadow: isActive ? `0 0 40px -6px ${c.color}` : undefined,
               }}
             >
-              <span className="text-sm font-bold leading-tight sm:text-base">{c.title}</span>
+              <span className="text-sm font-bold leading-tight sm:text-base">{title}</span>
               {sub && <span className="mt-1 text-xs font-semibold opacity-80 sm:text-sm">{sub}</span>}
             </div>
           );
@@ -331,7 +420,12 @@ export default function GrupoPage() {
         <button
           type="button"
           onClick={mainAction}
-          disabled={phase === "spinning" || tracks.length === 0}
+          disabled={
+            phase === "preparing" ||
+            phase === "spinning" ||
+            tracks.length === 0 ||
+            ((phase === "idle" || phase === "revealed") && playerStatus !== "ready")
+          }
           className="w-full rounded-full bg-lime py-5 text-xl font-bold text-background shadow-[0_10px_30px_-8px_rgba(0,0,0,0.9)] transition hover:brightness-110 disabled:opacity-40 sm:shadow-none"
         >
           {mainLabel}
@@ -343,6 +437,7 @@ export default function GrupoPage() {
           <p className="text-xs tracking-[0.2em] text-muted">AHORA SUENA</p>
           <p className="text-sm text-muted">
             {phase === "idle" && "Gira para empezar"}
+            {phase === "preparing" && "Conectando el reproductor…"}
             {phase === "spinning" && "Girando…"}
             {phase === "playing" && (timeUp ? "¡Tiempo!" : paused ? "En pausa" : "Escuchad y debatid")}
             {phase === "revealed" && "Respuesta"}
@@ -362,26 +457,49 @@ export default function GrupoPage() {
             </div>
           </div>
 
-          <div className="flex w-full min-w-0 flex-1 flex-col items-center gap-4">
-            <div className="relative h-20 w-20">
-              <svg viewBox="0 0 48 48" className="h-full w-full -rotate-90" aria-hidden>
-                <circle cx="24" cy="24" r="20" fill="none" stroke="#272737" strokeWidth="4" />
-                <circle
-                  cx="24"
-                  cy="24"
-                  r="20"
-                  fill="none"
-                  stroke="#c6f753"
-                  strokeWidth="4"
-                  strokeLinecap="round"
-                  strokeDasharray={RING_LENGTH}
-                  strokeDashoffset={RING_LENGTH * (1 - timeLeft / ROUND_MS)}
-                />
-              </svg>
-              <span className="absolute inset-0 flex items-center justify-center text-xl font-black">
-                {Math.ceil(timeLeft / 1000)}
-              </span>
+          <div className="flex w-full min-w-0 flex-1 flex-col gap-4">
+            <div className="relative flex w-full flex-col items-center gap-4 sm:absolute sm:left-1/2 sm:top-0 sm:h-28 sm:w-24 sm:-translate-x-1/2 sm:justify-center">
+              <div className="relative h-24 w-24">
+                <svg viewBox="0 0 48 48" className="h-full w-full -rotate-90" aria-hidden>
+                  <circle cx="24" cy="24" r="20" fill="none" stroke="#272737" strokeWidth="4" />
+                  <circle
+                    cx="24"
+                    cy="24"
+                    r="20"
+                    fill="none"
+                    stroke="#c6f753"
+                    strokeWidth="4"
+                    strokeLinecap="round"
+                    strokeDasharray={RING_LENGTH}
+                    strokeDashoffset={RING_LENGTH * (1 - timeLeft / ROUND_MS)}
+                  />
+                </svg>
+                <span className="absolute inset-0 flex items-center justify-center text-2xl font-black">
+                  {Math.ceil(timeLeft / 1000)}
+                </span>
+              </div>
             </div>
+            {song && (phase === "playing" || phase === "revealed") && (
+              <div className="flex w-full gap-3 sm:absolute sm:right-0 sm:top-0 sm:w-52 sm:flex-col">
+                {!timeUp && (
+                  <button
+                    type="button"
+                    onClick={togglePause}
+                    className="w-full flex-1 rounded-full border border-violet/60 py-3 font-semibold text-foreground transition hover:bg-violet/20"
+                  >
+                    {paused ? "▶ Reanudar" : "⏸ Pausar"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={replay}
+                  className="w-full flex-1 rounded-full border border-line py-3 font-semibold text-muted transition hover:text-foreground"
+                >
+                  ↺ Reproducir de nuevo
+                </button>
+              </div>
+            )}
+            <div className="hidden h-28 sm:block" aria-hidden />
             <div className="flex h-12 w-full items-center justify-between gap-[3px]">
               {WAVE.map((h, i) => (
                 <span
@@ -399,55 +517,93 @@ export default function GrupoPage() {
           </div>
         </div>
 
-          {phase === "revealed" && song && chosen && (
-            <div
-              className="absolute inset-0 z-10 flex flex-col justify-center gap-4 rounded-2xl border bg-card/95 p-4 backdrop-blur sm:p-5"
-              style={{ borderColor: chosen.color }}
-            >
-              <p className="text-xs tracking-[0.2em]" style={{ color: chosen.color }}>
-                CATEGORÍA
-              </p>
-              <p className="text-xl font-bold sm:text-2xl">
-                {chosen.title}
-                {chosen.sub && <span className="ml-2 text-sm font-semibold text-muted sm:text-base">{chosen.sub[difficulty]}</span>}
-              </p>
-              <div className="flex items-center gap-4">
-                <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-gradient-to-br from-[#3c2a7a] to-violet-soft sm:h-24 sm:w-24">
-                  {song.imageUrl && <Image src={song.imageUrl} alt="" fill sizes="96px" className="object-cover" />}
-                </div>
-                <div className="min-w-0">
-                  <p className="text-4xl font-black text-amber sm:text-5xl">{song.year}</p>
-                  <p className="mt-1 break-words text-base font-semibold sm:mt-2 sm:text-lg">{song.name}</p>
-                  <p className="break-words text-sm text-muted sm:text-base">{song.artist}</p>
-                </div>
-              </div>
-            </div>
-          )}
         </div>
 
-        {song && (phase === "playing" || phase === "revealed") && (
-          <div className="flex gap-3">
-            {!timeUp && (
+        {(error || playerError) && (
+          <p className="text-center text-sm text-rose">{error ?? playerError}</p>
+        )}
+        {needsSpotifyReauthorization && (
+          <a
+            href="/api/auth/reauthorize"
+            className="mx-auto text-center text-sm font-semibold text-violet-soft underline underline-offset-4"
+          >
+            Actualizar permisos de Spotify
+          </a>
+        )}
+      </section>
+      {answerOpen && phase === "revealed" && song && chosen && (
+        <div className="fixed inset-0 z-[60] flex min-h-dvh items-center justify-center overflow-y-auto bg-background/95 px-4 py-8 backdrop-blur">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="group-answer-title"
+            className="flex w-full max-w-3xl flex-col items-center gap-6 rounded-3xl border-[5px] bg-card p-6 text-center sm:p-10"
+            style={{
+              borderColor: chosen.color,
+              boxShadow: `0 0 80px -18px ${chosen.color}99`,
+            }}
+          >
+            <div className="flex w-full items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-semibold tracking-[0.3em] text-lime">¡RESPUESTA!</p>
+                <h2 id="group-answer-title" className="mt-3 text-2xl font-black sm:text-4xl">
+                  {chosenTitle}
+                  {chosenSub && (
+                    <span className="ml-2 text-base font-semibold text-muted sm:text-xl">{chosenSub}</span>
+                  )}
+                </h2>
+              </div>
               <button
                 type="button"
-                onClick={togglePause}
-                className="flex-1 rounded-full border border-violet/60 py-3 font-semibold text-foreground transition hover:bg-violet/20"
+                aria-label="Cerrar respuesta"
+                onClick={() => setAnswerOpen(false)}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-line text-xl leading-none text-muted transition hover:border-violet/60 hover:text-foreground"
               >
-                {paused ? "▶ Reanudar" : "⏸ Pausar"}
+                ×
               </button>
+            </div>
+
+            {isDurationCategory ? (
+              <p className="text-7xl font-black leading-none text-amber sm:text-9xl">{formattedDuration}</p>
+            ) : (
+              <p className="text-7xl font-black leading-none text-amber sm:text-9xl">{song.year}</p>
             )}
+
+            <div className="flex w-full flex-col items-center gap-5 sm:flex-row sm:justify-center sm:text-left">
+              <div className="relative h-28 w-28 shrink-0 overflow-hidden rounded-2xl bg-gradient-to-br from-[#3c2a7a] to-violet-soft sm:h-36 sm:w-36">
+                {song.imageUrl && <Image src={song.imageUrl} alt="" fill sizes="144px" className="object-cover" />}
+              </div>
+              <div className="min-w-0">
+                <p className="break-words text-2xl font-bold sm:text-4xl">{song.name}</p>
+                <p className="mt-2 break-words text-lg text-muted sm:text-2xl">{song.artist}</p>
+                <p className="mt-2 text-sm text-muted">
+                  {isDurationCategory ? `Año: ${song.year}` : `Duración: ${formattedDuration}`}
+                </p>
+              </div>
+            </div>
+
             <button
               type="button"
-              onClick={replay}
-              className="flex-1 rounded-full border border-line py-3 font-semibold text-muted transition hover:text-foreground"
+              onClick={mainAction}
+              disabled={playerStatus !== "ready"}
+              className="w-full max-w-md rounded-full bg-lime py-5 text-xl font-black text-background transition hover:brightness-110 disabled:opacity-40 sm:text-2xl"
             >
-              ↺ Reproducir de nuevo
+              {playerStatus === "ready" ? "↻ Girar nuevamente" : "Conecta Spotify para continuar"}
             </button>
-          </div>
-        )}
-
-        {error && <p className="text-center text-sm text-rose">{error}</p>}
-      </section>
+            {playerStatus !== "ready" && (
+              <button
+                type="button"
+                onClick={reconectar}
+                disabled={reconnecting || playerStatus === "loading" || playerStatus === "connecting"}
+                className="rounded-full border border-violet/60 px-5 py-3 font-semibold text-foreground disabled:opacity-40"
+              >
+                {reconnecting || playerStatus === "connecting" ? "Conectando…" : "Reconectar Spotify"}
+              </button>
+            )}
+            {(error || playerError) && <p className="text-sm text-rose">{error ?? playerError}</p>}
+          </section>
+        </div>
+      )}
       <div
         className={`fixed inset-0 z-50 flex items-end justify-center bg-black/75 sm:items-center sm:p-4 ${
           cartillasOpen ? "" : "hidden"
@@ -473,125 +629,6 @@ export default function GrupoPage() {
           <CartillasPanel />
         </div>
       </div>
-    </main>
-  );
-}
-
-function PlaylistPicker({
-  busy,
-  error,
-  onPick,
-}: {
-  busy: boolean;
-  error: string | null;
-  onPick: (id: string) => Promise<void>;
-}) {
-  const router = useRouter();
-  const [presets, setPresets] = useState<Playlist[]>([]);
-  const [playlists, setPlaylists] = useState<Playlist[]>([]);
-  const [loadingLists, setLoadingLists] = useState(true);
-  const [url, setUrl] = useState("");
-  const [importing, setImporting] = useState(false);
-  const [importError, setImportError] = useState<string | null>(null);
-
-  useEffect(() => {
-    async function load() {
-      try {
-        const res = await fetch("/api/playlists");
-        if (res.status === 401) return router.push("/");
-        if (!res.ok) throw new Error("No se pudieron cargar tus playlists");
-        const data = await res.json();
-        setPresets(data.presets);
-        setPlaylists(data.playlists);
-      } catch (e) {
-        setImportError((e as Error).message);
-      } finally {
-        setLoadingLists(false);
-      }
-    }
-    load();
-  }, [router]);
-
-  async function importPlaylist(input: string) {
-    setImporting(true);
-    setImportError(null);
-    try {
-      const res = await fetch("/api/playlists/import", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: input }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "No se pudo importar");
-      await onPick(data.playlistId);
-    } catch (e) {
-      setImportError((e as Error).message);
-    } finally {
-      setImporting(false);
-    }
-  }
-
-  const disabled = busy || importing;
-  const message = importError ?? error;
-
-  return (
-    <main className="mx-auto flex w-full max-w-md flex-col gap-6 px-4 pb-16 pt-6">
-      <header className="flex items-center justify-between">
-        <Link
-          href="/"
-          className="inline-flex items-center gap-2 rounded-full border border-line bg-card px-4 py-2 text-sm font-medium text-foreground transition hover:border-violet/60"
-        >
-          Inicio
-        </Link>
-        <span className="text-xs tracking-[0.2em] text-muted">MELOMANIA GRUPO</span>
-      </header>
-
-      <section className="flex flex-col gap-4 rounded-3xl border border-line bg-card p-5">
-        <div>
-          <p className="text-xs tracking-[0.2em] text-muted">JUGAR EN GRUPO</p>
-          <p className="mt-1 text-sm text-muted">Elige la playlist de la ronda</p>
-        </div>
-
-        {loadingLists || busy ? (
-          <p className="py-6 text-center text-sm text-muted">{busy ? "Cargando playlist…" : "Cargando tus playlists…"}</p>
-        ) : (
-          <div className="flex max-h-72 flex-col gap-2 overflow-y-auto">
-            {[...presets, ...playlists].map((p) => (
-              <button
-                key={p.id}
-                disabled={disabled}
-                onClick={() => importPlaylist(p.id)}
-                className="flex items-center gap-3 rounded-2xl border border-line bg-card-soft p-2 text-left transition hover:border-violet/60 disabled:opacity-40"
-              >
-                <span className="relative h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-gradient-to-br from-[#3c2a7a] to-violet-soft">
-                  {p.image && <Image src={p.image} alt="" fill sizes="48px" className="object-cover" />}
-                </span>
-                <span className="min-w-0 flex-1 truncate font-medium">{p.name}</span>
-              </button>
-            ))}
-          </div>
-        )}
-
-        <p className="text-sm text-muted">…o pega la URL de una playlist</p>
-        <div className="flex gap-2">
-          <input
-            className="min-w-0 flex-1 rounded-xl border border-line bg-background px-3 py-2 text-foreground placeholder:text-muted/60"
-            placeholder="https://open.spotify.com/playlist/…"
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-          />
-          <button
-            disabled={disabled || !url}
-            onClick={() => importPlaylist(url)}
-            className="rounded-xl bg-violet px-5 font-semibold text-foreground disabled:opacity-40"
-          >
-            Usar
-          </button>
-        </div>
-
-        {importing && <p className="text-center text-sm text-muted">Importando playlist…</p>}
-        {message && <p className="text-sm text-rose">{message}</p>}
-      </section>
     </main>
   );
 }

@@ -1,10 +1,11 @@
 import "server-only";
 
 export const SPOTIFY_SCOPES = [
-  "user-read-playback-state",
-  "user-modify-playback-state",
   "streaming",
   "user-read-email",
+  "user-read-private",
+  "user-read-playback-state",
+  "user-modify-playback-state",
   "playlist-read-private",
 ];
 
@@ -14,7 +15,7 @@ function env(name: string) {
   return value;
 }
 
-export function spotifyAuthorizeUrl(state: string) {
+export function spotifyAuthorizeUrl(state: string, showDialog = false) {
   const params = new URLSearchParams({
     response_type: "code",
     client_id: env("SPOTIFY_CLIENT_ID"),
@@ -22,6 +23,7 @@ export function spotifyAuthorizeUrl(state: string) {
     redirect_uri: env("SPOTIFY_REDIRECT_URI"),
     state,
   });
+  if (showDialog) params.set("show_dialog", "true");
   return `https://accounts.spotify.com/authorize?${params}`;
 }
 

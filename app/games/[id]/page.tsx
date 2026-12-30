@@ -334,7 +334,7 @@ function GameView({ params }: { params: Promise<{ id: string }> }) {
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-4 pb-16 pt-4 lg:px-10 lg:pt-6">
       <header className="flex items-center justify-between">
         <Link
-          href="/"
+          href="/solitario"
           className="inline-flex items-center gap-2 rounded-full border border-line bg-card px-4 py-2 text-sm font-medium text-foreground transition hover:border-violet/60"
         >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
@@ -869,7 +869,7 @@ function EndModal({
         </p>
 
         <div className="mt-6 flex flex-col gap-3">
-          <Link href="/" className="rounded-full bg-lime py-3 font-semibold text-background">
+          <Link href="/solitario" className="rounded-full bg-lime py-3 font-semibold text-background">
             Volver a partidas
           </Link>
           <button onClick={onClose} className="rounded-full border border-line py-3 text-muted">

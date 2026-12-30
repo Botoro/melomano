@@ -1,8 +1,13 @@
 import { type NextRequest } from "next/server";
 import { getDb } from "@/lib/db";
-import { requestSpotifyToken } from "@/lib/spotify/auth";
+import { requestSpotifyToken, SPOTIFY_SCOPES } from "@/lib/spotify/auth";
 import { spotifyApi } from "@/lib/spotify/api";
-import { readAndClearState, saveSession } from "@/lib/session";
+import {
+  clearSession,
+  readAndClearLoginReturnTo,
+  readAndClearState,
+  saveSession,
+} from "@/lib/session";
 import { redirectTo } from "@/lib/http";
 
 type SpotifyMe = { id: string; display_name?: string; email?: string };
@@ -11,9 +16,10 @@ export async function GET(request: NextRequest) {
   const code = request.nextUrl.searchParams.get("code");
   const state = request.nextUrl.searchParams.get("state");
   const expectedState = await readAndClearState();
+  const returnTo = await readAndClearLoginReturnTo();
 
   if (!code || !state || state !== expectedState) {
-    return redirectTo("/?error=login");
+    return redirectTo(`${returnTo}?error=login`);
   }
 
   try {
@@ -22,13 +28,20 @@ export async function GET(request: NextRequest) {
       code,
       redirect_uri: process.env.SPOTIFY_REDIRECT_URI!,
     });
+    const grantedScopes = new Set(tokens.scope.split(/\s+/).filter(Boolean));
+    const missingScopes = SPOTIFY_SCOPES.filter((scope) => !grantedScopes.has(scope));
+    if (missingScopes.length > 0) {
+      await clearSession();
+      return redirectTo(`${returnTo}?error=scopes`);
+    }
+
     const me = await spotifyApi<SpotifyMe>(tokens.access_token, "/me");
     const profileId = await findOrCreateProfile(me);
     await saveSession(profileId, tokens);
-    return redirectTo("/");
+    return redirectTo(returnTo);
   } catch (error) {
     console.error("Error en el login de Spotify", error);
-    return redirectTo("/?error=login");
+    return redirectTo(`${returnTo}?error=login`);
   }
 }
 

@@ -1,45 +1,114 @@
-import { getAccessToken } from "@/lib/session";
-import { spotifyApi } from "@/lib/spotify/api";
+import { getDb } from "@/lib/db";
+import { getAccessToken, getProfileId } from "@/lib/session";
+import { SpotifyApiError, spotifyApi } from "@/lib/spotify/api";
+import {
+  clearSpotifyRateLimit,
+  getSpotifyRateLimit,
+  recordSpotifyRateLimit,
+} from "@/lib/spotify/rate-limit";
 import { json } from "@/lib/http";
 
 type SpotifyPlaylistList = {
   items: ({ id: string; name: string; images?: { url: string }[] | null } | null)[];
+  next: string | null;
 };
 
-const PRESETS = [
-  { id: "2WQxrq5bmHMlVuzvtwwywV", name: "Hitster Clásico" },
-  { id: "20kxyNTykQPlbmt15fiPqY", name: "Hitster Temazos" },
-  { id: "0UY3oVANXRqflE5QjHhaH4", name: "Hitster - Summer Party Español" },
-  { id: "1QY9CyIL36FDfzrwouPIPe", name: "Hitster - Latino" },
-  { id: "2cT61hYCfIkwHAyVMwej9D", name: "Hitster - Rock en Español" },
-  { id: "6VC9rrN0E9zseAZm9IrHic", name: "Hitster - Argentina" },
-  { id: "1euXEmzcKZG6cnfapATEFD", name: "Hitster - Bingo - México" },
-  
-];
+const PAGE_SIZE = 50;
+const CATALOG_CACHE_MS = 15 * 60 * 1000;
+
+type PlaylistEntry = NonNullable<SpotifyPlaylistList["items"][number]>;
+type PlaylistCatalog = { playlists: PlaylistEntry[] };
+
+const catalogCache = new Map<string, { catalog: PlaylistCatalog; expiresAt: number }>();
+const catalogRequests = new Map<string, Promise<PlaylistCatalog>>();
 
 export async function GET() {
-  const accessToken = await getAccessToken();
-  if (!accessToken) return json({ error: "No autenticado" }, 401);
+  const profileId = await getProfileId();
+  if (!profileId) return json({ error: "No autenticado" }, 401);
 
-  const data = await spotifyApi<SpotifyPlaylistList>(accessToken, "/me/playlists?limit=50");
-  const presets = await Promise.all(
-    PRESETS.map(async (preset) => {
-      try {
-        const meta = await spotifyApi<{ images?: { url: string }[] | null }>(
-          accessToken,
-          `/playlists/${preset.id}?fields=images`,
-        );
-        return { ...preset, image: meta.images?.[0]?.url ?? null };
-      } catch {
-        return { ...preset, image: null };
+  const cached = catalogCache.get(profileId);
+  let catalog = cached?.expiresAt && cached.expiresAt > Date.now() ? cached.catalog : undefined;
+  let spotifyLimited = false;
+  let spotifyRetryAfter: string | null = null;
+  let spotifyLimitReason: string | null = null;
+  const cooldown = getSpotifyRateLimit(profileId);
+  if (!catalog && cooldown) {
+    spotifyLimited = true;
+    spotifyRetryAfter = cooldown.retryAfter;
+    spotifyLimitReason = cooldown.reason;
+    catalog = cached?.catalog ?? { playlists: [] };
+  }
+
+  if (!catalog) {
+    const accessToken = await getAccessToken();
+    if (!accessToken) return json({ error: "No autenticado" }, 401);
+
+    let request = catalogRequests.get(profileId);
+    if (!request) {
+      request = loadCatalog(accessToken);
+      catalogRequests.set(profileId, request);
+    }
+
+    try {
+      catalog = await request;
+      catalogCache.set(profileId, { catalog, expiresAt: Date.now() + CATALOG_CACHE_MS });
+      clearSpotifyRateLimit(profileId);
+    } catch (error) {
+      if (error instanceof SpotifyApiError && error.status === 429) {
+        spotifyLimited = true;
+        spotifyRetryAfter = error.retryAfter;
+        spotifyLimitReason = error.reason;
+        recordSpotifyRateLimit(profileId, error.retryAfter, error.reason);
       }
-    }),
-  );
+      if (cached) {
+        catalog = cached.catalog;
+      } else if (error instanceof SpotifyApiError && error.status === 429) {
+        catalog = {
+          playlists: [],
+        };
+        spotifyLimited = true;
+      } else {
+        return json({ error: "No se pudieron cargar tus playlists de Spotify." }, 502);
+      }
+    } finally {
+      if (catalogRequests.get(profileId) === request) catalogRequests.delete(profileId);
+    }
+  }
+
+  const db = getDb();
+  const { data: savedPlaylists, error: savedPlaylistsError } = await db
+    .from("playlists")
+    .select("name, spotify_playlist_id")
+    .eq("user_id", profileId)
+    .order("created_at", { ascending: false });
+  if (savedPlaylistsError) return json({ error: savedPlaylistsError.message }, 500);
+
+  const userPlaylists = spotifyLimited
+    ? (savedPlaylists ?? []).map((playlist) => ({
+        id: playlist.spotify_playlist_id,
+        name: playlist.name,
+        images: null,
+      }))
+    : catalog.playlists;
 
   return json({
-    presets,
-    playlists: data.items
-      .filter((p): p is NonNullable<typeof p> => Boolean(p))
-      .map((p) => ({ id: p.id, name: p.name, image: p.images?.[0]?.url ?? null })),
+    playlists: userPlaylists.map((p) => ({ id: p.id, name: p.name, image: p.images?.[0]?.url ?? null })),
+    spotifyLimited,
+    retryAfter: spotifyRetryAfter,
+    spotifyLimitReason,
   });
+}
+
+async function loadCatalog(accessToken: string): Promise<PlaylistCatalog> {
+  const playlists: PlaylistEntry[] = [];
+  for (let offset = 0; ; offset += PAGE_SIZE) {
+    const page = await spotifyApi<SpotifyPlaylistList>(
+      accessToken,
+      `/me/playlists?limit=${PAGE_SIZE}&offset=${offset}`,
+    );
+    playlists.push(...page.items.filter((item): item is PlaylistEntry => Boolean(item)));
+    if (!page.next || page.items.length === 0) break;
+  }
+
+  return { playlists };
 }
