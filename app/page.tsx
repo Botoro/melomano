@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 
@@ -9,6 +9,8 @@ const DISC_BG =
 
 export default function Home() {
   const [loggedIn, setLoggedIn] = useState<boolean | null>(null);
+  const [spotifyLoginVisible, setSpotifyLoginVisible] = useState(false);
+  const discClickCount = useRef(0);
 
   useEffect(() => {
     fetch("/api/me")
@@ -16,10 +18,21 @@ export default function Home() {
       .catch(() => setLoggedIn(false));
   }, []);
 
+  function revealSpotifyLogin() {
+    discClickCount.current += 1;
+    if (discClickCount.current >= 4) setSpotifyLoginVisible(true);
+  }
+
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col items-center justify-center gap-8 px-6 text-center">
       <section className="flex flex-col items-center gap-5">
-        <div className="relative h-40 w-40">
+        <button
+          type="button"
+          onClick={revealSpotifyLogin}
+          aria-label="Disco MeloMania"
+          className="relative h-40 w-40 rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet"
+          style={{ cursor: "default" }}
+        >
           <div className="absolute inset-0 rounded-full border border-violet/30" />
           <div
             className="absolute inset-3 animate-spin rounded-full"
@@ -33,7 +46,7 @@ export default function Home() {
             <span className="text-lg leading-none">♪</span>
             <span className="mt-0.5">MELOMANIA</span>
           </div>
-        </div>
+        </button>
         <p className="flex items-center gap-2 text-xs font-semibold tracking-[0.25em] text-violet-soft">
           <span className="h-2 w-2 rounded-full bg-lime" /> DALE PLAY A TU INTUICIÓN
         </p>
@@ -53,12 +66,14 @@ export default function Home() {
         <>
           <p className="text-sm tracking-[0.2em] text-muted">¿CÓMO QUIEREN JUGAR EN GRUPO?</p>
           <div className="flex w-full flex-col gap-3">
-            <Link
-              href="/grupo?modo=spotify"
-              className="w-full rounded-full bg-lime py-4 text-lg font-bold text-background transition hover:brightness-110"
-            >
-              Iniciar con Spotify
-            </Link>
+            {spotifyLoginVisible && (
+              <Link
+                href="/grupo?modo=spotify"
+                className="w-full rounded-full bg-lime py-4 text-lg font-bold text-background transition hover:brightness-110"
+              >
+                Iniciar con Spotify
+              </Link>
+            )}
             <Link
               href="/grupo?modo=invitado"
               className="w-full rounded-full border border-line bg-card py-4 text-lg font-bold text-foreground transition hover:brightness-110"
@@ -79,12 +94,14 @@ export default function Home() {
       ) : (
         <section className="flex w-full flex-col gap-3">
           <p className="text-sm tracking-[0.2em] text-muted">JUEGA EN GRUPO</p>
-          <a
-            href="/api/auth/login?returnTo=%2Fgrupo%3Fmodo%3Dspotify"
-            className="w-full rounded-full bg-lime py-4 text-lg font-bold text-background transition hover:brightness-110"
-          >
-            Iniciar con Spotify
-          </a>
+          {spotifyLoginVisible && (
+            <a
+              href="/api/auth/login?returnTo=%2Fgrupo%3Fmodo%3Dspotify"
+              className="w-full rounded-full bg-lime py-4 text-lg font-bold text-background transition hover:brightness-110"
+            >
+              Iniciar con Spotify
+            </a>
+          )}
           <Link
             href="/grupo?modo=invitado"
             className="w-full rounded-full border border-line bg-card py-4 text-lg font-bold text-foreground transition hover:brightness-110"
