@@ -27,7 +27,10 @@ export async function getProfileId(): Promise<string | null> {
 export async function startLogin(state: string, returnTo = "/") {
   const jar = await cookies();
   jar.set(NAMES.state, state, { ...baseOptions, maxAge: 600 });
-  const safeReturnTo = returnTo === "/solitario" || returnTo === "/grupo" ? returnTo : "/";
+  const safeReturnTo =
+    returnTo === "/solitario" || returnTo === "/grupo" || returnTo === "/grupo?modo=spotify"
+      ? returnTo
+      : "/";
   jar.set(NAMES.returnTo, safeReturnTo, {
     ...baseOptions,
     maxAge: 600,
@@ -45,7 +48,9 @@ export async function readAndClearLoginReturnTo(): Promise<string> {
   const jar = await cookies();
   const returnTo = jar.get(NAMES.returnTo)?.value;
   jar.delete(NAMES.returnTo);
-  return returnTo === "/solitario" || returnTo === "/grupo" ? returnTo : "/";
+  return returnTo === "/solitario" || returnTo === "/grupo" || returnTo === "/grupo?modo=spotify"
+    ? returnTo
+    : "/";
 }
 
 export async function saveSession(profileId: string, tokens: SpotifyTokenResponse) {

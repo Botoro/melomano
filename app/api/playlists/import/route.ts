@@ -19,6 +19,11 @@ type SpotifyPlaylistItems = {
   next: string | null;
 };
 
+type SpotifyPlaylistMetadata = {
+  name: string;
+  images?: { url: string }[] | null;
+};
+
 const PAGE_SIZE = 50;
 
 export async function POST(request: Request) {
@@ -77,16 +82,18 @@ export async function POST(request: Request) {
   if (!accessToken) return json({ error: "No autenticado" }, 401);
 
   let playlistName: string;
+  let playlistImageUrl: string | null = null;
   const tracks = new Map<
     string,
     { spotify_track_id: string; name: string; artist: string; year: number; duration_ms: number; image_url: string | null }
   >();
   try {
-    const meta = await spotifyApi<{ name: string }>(
+    const meta = await spotifyApi<SpotifyPlaylistMetadata>(
       accessToken,
-      `/playlists/${spotifyPlaylistId}?fields=name`,
+      `/playlists/${spotifyPlaylistId}?fields=name,images`,
     );
     playlistName = meta.name;
+    playlistImageUrl = meta.images?.[0]?.url ?? null;
 
     for (let offset = 0; ; offset += PAGE_SIZE) {
       const page = await spotifyApi<SpotifyPlaylistItems>(
@@ -144,7 +151,12 @@ export async function POST(request: Request) {
   const { data: playlist, error: playlistError } = await db
     .from("playlists")
     .upsert(
-      { user_id: profileId, spotify_playlist_id: spotifyPlaylistId, name: playlistName },
+      {
+        user_id: profileId,
+        spotify_playlist_id: spotifyPlaylistId,
+        name: playlistName,
+        image_url: playlistImageUrl,
+      },
       { onConflict: "user_id,spotify_playlist_id" },
     )
     .select("id, name")

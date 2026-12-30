@@ -8,7 +8,11 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const requestedReturnTo = url.searchParams.get("returnTo");
   const returnTo =
-    requestedReturnTo === "/solitario" || requestedReturnTo === "/grupo" ? requestedReturnTo : "/";
+    requestedReturnTo === "/solitario" ||
+    requestedReturnTo === "/grupo" ||
+    requestedReturnTo === "/grupo?modo=spotify"
+      ? requestedReturnTo
+      : "/";
   await startLogin(state, returnTo);
   const showDialog = url.searchParams.get("reauthorize") === "1";
   return NextResponse.redirect(spotifyAuthorizeUrl(state, showDialog));

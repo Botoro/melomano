@@ -11,19 +11,19 @@ type PlaylistPickerProps = {
   error: string | null;
   title: string;
   subtitle: string;
-  returnTo: "/grupo" | "/solitario";
+  returnTo: "/grupo" | "/grupo?modo=spotify" | "/solitario";
   continueLabel: string;
   onPick: (playlist: ImportedPlaylist) => Promise<void> | void;
 };
 
 const SUGGESTED_PLAYLISTS: Playlist[] = [
-  { id: "2WQxrq5bmHMlVuzvtwwywV", name: "Hitster Clásico", image: null },
-  { id: "20kxyNTykQPlbmt15fiPqY", name: "Hitster Temazos", image: null },
-  { id: "0UY3oVANXRqflE5QjHhaH4", name: "Hitster - Summer Party Español", image: null },
-  { id: "1QY9CyIL36FDfzrwouPIPe", name: "Hitster - Latino", image: null },
-  { id: "2cT61hYCfIkwHAyVMwej9D", name: "Hitster - Rock en Español", image: null },
-  { id: "6VC9rrN0E9zseAZm9IrHic", name: "Hitster - Argentina", image: null },
-  { id: "1euXEmzcKZG6cnfapATEFD", name: "Hitster - Bingo - México", image: null },
+  { id: "2WQxrq5bmHMlVuzvtwwywV", name: "Hitster Clásico", image: "https://image-cdn-ak.spotifycdn.com/image/ab67706c0000da841ac3445487e7b9fda661c3e2" },
+  { id: "20kxyNTykQPlbmt15fiPqY", name: "Hitster Temazos", image: "https://image-cdn-ak.spotifycdn.com/image/ab67706c0000da84069ea19f454f917f04c53753" },
+  { id: "0UY3oVANXRqflE5QjHhaH4", name: "Hitster - Summer Party Español", image: "https://image-cdn-fa.spotifycdn.com/image/ab67706c0000d72c346c177de2f906726abe6fd4" },
+  { id: "1QY9CyIL36FDfzrwouPIPe", name: "Hitster - Latino", image: "https://image-cdn-ak.spotifycdn.com/image/ab67706c0000da84793555aa4a19ef1dc18bc05b" },
+  { id: "2cT61hYCfIkwHAyVMwej9D", name: "Hitster - Rock en Español", image: "https://image-cdn-ak.spotifycdn.com/image/ab67706c0000da8442387689844ee6102856c9ee" },
+  { id: "6VC9rrN0E9zseAZm9IrHic", name: "Hitster - Argentina", image: "https://image-cdn-ak.spotifycdn.com/image/ab67706c0000da84e8817722e6ab59e391946ddd" },
+  { id: "1euXEmzcKZG6cnfapATEFD", name: "Hitster - Bingo - México", image: "https://image-cdn-ak.spotifycdn.com/image/ab67706c0000da84cb52d492d21cbba436f8a9e1" },
 ];
 
 function formatRetryAfter(value: string | null): string | null {
@@ -187,7 +187,11 @@ export function PlaylistPicker({
   }
 
   const listLoading = tab === "recent" ? recentLoading : tab === "personal" && personalLoading;
-  const disabled = busy || importing || syncing || listLoading || spotifyLimited;
+  const listActionBusy = busy || importing || syncing || listLoading;
+  const syncDisabled = listActionBusy || spotifyLimited;
+  const selectedIsSaved =
+    selectedPlaylist !== null && playlists.some((playlist) => playlist.id === selectedPlaylist.id);
+  const continueDisabled = listActionBusy || (spotifyLimited && !selectedIsSaved);
   const message = importError ?? error ?? listError;
   const retryWait = formatRetryAfter(spotifyRetryAfter);
   const rawPlaylists =
@@ -267,7 +271,7 @@ export function PlaylistPicker({
                   }`}
                 >
                   <button
-                    disabled={disabled}
+                    disabled={listActionBusy}
                     type="button"
                     aria-pressed={selectedPlaylist?.id === playlist.id}
                     onClick={() => choosePlaylist(playlist)}
@@ -283,7 +287,7 @@ export function PlaylistPicker({
                   {selectedPlaylist?.id === playlist.id && (
                     <button
                       type="button"
-                      disabled={disabled}
+                      disabled={syncDisabled}
                       onClick={syncSelectedPlaylist}
                       aria-label={`Sincronizar ${playlist.name} desde Spotify`}
                       className="shrink-0 rounded-full border border-violet/60 px-3 py-2 text-xs font-semibold text-foreground transition hover:bg-violet/20 disabled:opacity-40"
@@ -305,11 +309,12 @@ export function PlaylistPicker({
           className="min-w-0 flex-1 rounded-xl border border-line bg-background px-3 py-2 text-foreground placeholder:text-muted/60"
           placeholder="https://open.spotify.com/playlist/…"
           value={url}
+          disabled={syncDisabled}
           onChange={(event) => setUrl(event.target.value)}
         />
         <button
           type="button"
-          disabled={disabled || !url.trim()}
+          disabled={syncDisabled || !url.trim()}
           onClick={chooseUrl}
           className="rounded-xl bg-violet px-5 font-semibold text-foreground disabled:opacity-40"
         >
@@ -324,7 +329,7 @@ export function PlaylistPicker({
               <p className="min-w-0 truncate text-sm text-muted">Playlist pegada</p>
               <button
                 type="button"
-                disabled={disabled}
+                disabled={syncDisabled}
                 onClick={syncSelectedPlaylist}
                 className="shrink-0 rounded-full border border-violet/60 px-3 py-2 text-xs font-semibold text-foreground transition hover:bg-violet/20 disabled:opacity-40"
               >
@@ -334,7 +339,7 @@ export function PlaylistPicker({
           )}
           <button
             type="button"
-            disabled={disabled}
+            disabled={continueDisabled}
             onClick={() => void continueToGame()}
             className="rounded-full bg-lime py-4 font-bold text-background transition hover:brightness-110 disabled:opacity-40"
           >

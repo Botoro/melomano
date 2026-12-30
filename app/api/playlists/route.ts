@@ -78,16 +78,37 @@ export async function GET() {
   const db = getDb();
   const { data: savedPlaylists, error: savedPlaylistsError } = await db
     .from("playlists")
-    .select("name, spotify_playlist_id")
+    .select("name, spotify_playlist_id, image_url")
     .eq("user_id", profileId)
     .order("created_at", { ascending: false });
   if (savedPlaylistsError) return json({ error: savedPlaylistsError.message }, 500);
+
+  if (!spotifyLimited) {
+    const catalogById = new Map(catalog.playlists.map((playlist) => [playlist.id, playlist]));
+    const imageUpdates = (savedPlaylists ?? []).flatMap((saved) => {
+      const current = catalogById.get(saved.spotify_playlist_id);
+      return current
+        ? [{
+            user_id: profileId,
+            spotify_playlist_id: saved.spotify_playlist_id,
+            name: current.name,
+            image_url: current.images?.[0]?.url ?? null,
+          }]
+        : [];
+    });
+    if (imageUpdates.length > 0) {
+      const { error: imageUpdateError } = await db
+        .from("playlists")
+        .upsert(imageUpdates, { onConflict: "user_id,spotify_playlist_id" });
+      if (imageUpdateError) return json({ error: imageUpdateError.message }, 500);
+    }
+  }
 
   const userPlaylists = spotifyLimited
     ? (savedPlaylists ?? []).map((playlist) => ({
         id: playlist.spotify_playlist_id,
         name: playlist.name,
-        images: null,
+        images: playlist.image_url ? [{ url: playlist.image_url }] : null,
       }))
     : catalog.playlists;
 

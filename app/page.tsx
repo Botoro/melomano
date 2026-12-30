@@ -51,13 +51,19 @@ export default function Home() {
         <p className="text-sm text-muted">Verificando sesión…</p>
       ) : loggedIn ? (
         <>
-          <p className="text-sm tracking-[0.2em] text-muted">¿CÓMO QUIERES JUGAR?</p>
+          <p className="text-sm tracking-[0.2em] text-muted">¿CÓMO QUIEREN JUGAR EN GRUPO?</p>
           <div className="flex w-full flex-col gap-3">
             <Link
-              href="/grupo"
+              href="/grupo?modo=spotify"
               className="w-full rounded-full bg-lime py-4 text-lg font-bold text-background transition hover:brightness-110"
             >
-              Jugar en grupo
+              Iniciar con Spotify
+            </Link>
+            <Link
+              href="/grupo?modo=invitado"
+              className="w-full rounded-full border border-line bg-card py-4 text-lg font-bold text-foreground transition hover:brightness-110"
+            >
+              Iniciar como invitado
             </Link>
             <Link
               href="/cartilla"
@@ -71,12 +77,21 @@ export default function Home() {
           </a>
         </>
       ) : (
-        <a
-          href="/api/auth/login"
-          className="w-full rounded-full bg-lime py-4 text-lg font-bold text-background transition hover:brightness-110"
-        >
-          Iniciar sesión con Spotify
-        </a>
+        <section className="flex w-full flex-col gap-3">
+          <p className="text-sm tracking-[0.2em] text-muted">JUEGA EN GRUPO</p>
+          <a
+            href="/api/auth/login?returnTo=%2Fgrupo%3Fmodo%3Dspotify"
+            className="w-full rounded-full bg-lime py-4 text-lg font-bold text-background transition hover:brightness-110"
+          >
+            Iniciar con Spotify
+          </a>
+          <Link
+            href="/grupo?modo=invitado"
+            className="w-full rounded-full border border-line bg-card py-4 text-lg font-bold text-foreground transition hover:brightness-110"
+          >
+            Iniciar como invitado
+          </Link>
+        </section>
       )}
     </main>
   );

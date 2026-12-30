@@ -19,7 +19,7 @@ export async function GET(request: NextRequest) {
   const returnTo = await readAndClearLoginReturnTo();
 
   if (!code || !state || state !== expectedState) {
-    return redirectTo(`${returnTo}?error=login`);
+    return redirectTo(withLoginError(returnTo, "login"));
   }
 
   try {
@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
     const missingScopes = SPOTIFY_SCOPES.filter((scope) => !grantedScopes.has(scope));
     if (missingScopes.length > 0) {
       await clearSession();
-      return redirectTo(`${returnTo}?error=scopes`);
+      return redirectTo(withLoginError(returnTo, "scopes"));
     }
 
     const me = await spotifyApi<SpotifyMe>(tokens.access_token, "/me");
@@ -41,8 +41,13 @@ export async function GET(request: NextRequest) {
     return redirectTo(returnTo);
   } catch (error) {
     console.error("Error en el login de Spotify", error);
-    return redirectTo(`${returnTo}?error=login`);
+    return redirectTo(withLoginError(returnTo, "login"));
   }
+}
+
+function withLoginError(returnTo: string, error: "login" | "scopes") {
+  const separator = returnTo.includes("?") ? "&" : "?";
+  return `${returnTo}${separator}error=${error}`;
 }
 
 async function findOrCreateProfile(me: SpotifyMe): Promise<string> {

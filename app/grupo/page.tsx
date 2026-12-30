@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { clipStartMs } from "@/lib/game";
 import { CATEGORIES, LEVELS, ROUND_MS, type Difficulty } from "@/lib/group";
 import { playStop, playTick, unlockSound } from "@/lib/sound";
 import { useSpotifyPlayer } from "@/lib/spotify/use-player";
+import { useSpotifyIframePlayer } from "@/lib/spotify/use-iframe-player";
 import { CartillasPanel } from "@/components/cartillas-panel";
 import { PlaylistPicker } from "@/components/playlist-picker";
 
@@ -21,6 +22,10 @@ type Track = {
   imageUrl: string | null;
 };
 type Phase = "idle" | "preparing" | "spinning" | "playing" | "revealed";
+type AccessMode = "choose" | "spotify" | "guest";
+type PublicPlaylist = { id: string; name: string; image: string | null };
+
+const SPOTIFY_GROUP_LOGIN = "/api/auth/login?returnTo=%2Fgrupo%3Fmodo%3Dspotify";
 
 const DISC_BG =
   "conic-gradient(from 0deg, transparent 0deg, rgba(255,255,255,0.14) 35deg, transparent 80deg, transparent 180deg, rgba(255,255,255,0.08) 215deg, transparent 260deg), repeating-radial-gradient(circle at center, #15151f 0 2px, #0b0b12 3px 4px)";
@@ -30,13 +35,35 @@ const RING_LENGTH = 2 * Math.PI * 20;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+function guestClipStartSeconds(track: Track): number {
+  const span = Math.min(10_000, Math.max(0, track.durationMs - 20_000));
+  let hash = 0;
+  for (const char of track.id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return Math.floor((span ? hash % span : 0) / 1000);
+}
+
 function formatTrackDuration(durationMs: number): string {
   const totalSeconds = Math.floor(durationMs / 1000);
   return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, "0")}`;
 }
 
 export default function GrupoPage() {
+  return (
+    <Suspense fallback={<main className="mx-auto w-full max-w-md px-4 py-10 text-center text-sm text-muted">Cargando Grupo…</main>}>
+      <GrupoGame />
+    </Suspense>
+  );
+}
+
+function GrupoGame() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const requestedMode = searchParams.get("modo");
+  const loginError = searchParams.get("error");
+  const [accessMode, setAccessMode] = useState<AccessMode>(
+    requestedMode === "invitado" ? "guest" : requestedMode === "spotify" ? "spotify" : "choose",
+  );
+  const [spotifySession, setSpotifySession] = useState<boolean | null>(null);
   const [playlist, setPlaylist] = useState<{ id: string; name: string } | null>(null);
   const {
     status: playerStatus,
@@ -47,11 +74,21 @@ export default function GrupoPage() {
     play,
     pause,
     resume,
-  } = useSpotifyPlayer(playlist !== null);
+  } = useSpotifyPlayer(accessMode === "spotify" && playlist !== null);
   const [reconnecting, setReconnecting] = useState(false);
   const [cartillasOpen, setCartillasOpen] = useState(false);
   const [tracks, setTracks] = useState<Track[]>([]);
+  const spotifyEmbed = useSpotifyIframePlayer(
+    accessMode === "guest" && playlist !== null,
+    tracks[0]?.spotifyTrackId ?? null,
+    playlist?.id ?? null,
+  );
+  const pauseEmbed = spotifyEmbed.pause;
   const [loadingTracks, setLoadingTracks] = useState(false);
+  const [publicPlaylists, setPublicPlaylists] = useState<PublicPlaylist[]>([]);
+  const [loadingPublicPlaylists, setLoadingPublicPlaylists] = useState(true);
+  const [selectedPublicPlaylistId, setSelectedPublicPlaylistId] = useState("");
+  const [publicPlaylistError, setPublicPlaylistError] = useState<string | null>(null);
   const [difficulty, setDifficulty] = useState<Difficulty>("facil");
   const [phase, setPhase] = useState<Phase>("idle");
   const [active, setActive] = useState<number | null>(null);
@@ -62,11 +99,56 @@ export default function GrupoPage() {
   const [muted, setMuted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [answerOpen, setAnswerOpen] = useState(false);
+  const [showGuestSpoilerWarning, setShowGuestSpoilerWarning] = useState(false);
   const playedRef = useRef<Set<string>>(new Set());
   const roundStartingRef = useRef(false);
   const historyRecordedRef = useRef(false);
+  const nowPlayingRef = useRef<HTMLElement | null>(null);
 
-  const running = phase === "playing" && !paused && timeLeft > 0;
+  const running =
+    phase === "playing" &&
+    !paused &&
+    timeLeft > 0 &&
+    (accessMode !== "guest" || spotifyEmbed.isPlaying);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/me", { cache: "no-store" })
+      .then((response) => {
+        if (active) setSpotifySession(response.ok);
+      })
+      .catch(() => {
+        if (active) setSpotifySession(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (accessMode !== "guest" || playlist !== null) return;
+    let active = true;
+    fetch("/api/guest-playlists", { cache: "no-store" })
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error ?? "No se pudieron cargar las playlists públicas.");
+        if (!active) return;
+        const playlists = Array.isArray(data.playlists) ? data.playlists : [];
+        setPublicPlaylists(playlists);
+        setSelectedPublicPlaylistId((selected) =>
+          playlists.some((item: PublicPlaylist) => item.id === selected) ? selected : playlists[0]?.id ?? "",
+        );
+      })
+      .catch((cause) => {
+        if (active) setPublicPlaylistError((cause as Error).message);
+      })
+      .finally(() => {
+        if (active) setLoadingPublicPlaylists(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [accessMode, playlist]);
 
   useEffect(() => {
     if (!running) return;
@@ -75,15 +157,31 @@ export default function GrupoPage() {
   }, [running]);
 
   useEffect(() => {
-    if (phase === "playing" && timeLeft === 0) void pause();
-  }, [phase, timeLeft, pause]);
+    if (accessMode !== "guest" || !playlist || !nowPlayingRef.current) return;
 
-  async function openPlaylist(id: string) {
+    const observer = new IntersectionObserver(([entry]) => {
+      setShowGuestSpoilerWarning(entry.boundingClientRect.bottom < 0);
+    });
+    observer.observe(nowPlayingRef.current);
+    return () => observer.disconnect();
+  }, [accessMode, playlist]);
+
+  useEffect(() => {
+    if (phase !== "playing" || timeLeft !== 0) return;
+    if (accessMode === "guest") pauseEmbed();
+    else void pause();
+  }, [phase, timeLeft, accessMode, pause, pauseEmbed]);
+
+  async function openPlaylist(id: string, mode: "spotify" | "guest" = "spotify") {
     setError(null);
     setLoadingTracks(true);
     try {
-      const res = await fetch(`/api/playlists/${id}/tracks`);
-      if (res.status === 401) return router.push("/");
+      const endpoint = mode === "guest" ? "/api/guest-playlists" : "/api/playlists";
+      const res = await fetch(`${endpoint}/${encodeURIComponent(id)}/tracks`);
+      if (res.status === 401) {
+        setAccessMode("choose");
+        return;
+      }
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "No se pudo cargar la playlist");
       if (data.tracks.length === 0) throw new Error("La playlist no tiene canciones");
@@ -99,6 +197,17 @@ export default function GrupoPage() {
     }
   }
 
+  async function openSelectedPublicPlaylist() {
+    if (!selectedPublicPlaylistId) return;
+    await openPlaylist(selectedPublicPlaylistId, "guest");
+  }
+
+  function chooseGuestMode() {
+    setPublicPlaylistError(null);
+    setLoadingPublicPlaylists(true);
+    setAccessMode("guest");
+  }
+
   function resetRound() {
     setPhase("idle");
     setActive(null);
@@ -110,8 +219,13 @@ export default function GrupoPage() {
 
   async function spin() {
     if (tracks.length === 0 || roundStartingRef.current) return;
-    if (playerStatus !== "ready") {
-      setError("Conecta el reproductor de Spotify antes de empezar otra ronda.");
+    const playbackReady = accessMode === "guest" ? spotifyEmbed.ready : playerStatus === "ready";
+    if (!playbackReady) {
+      setError(
+        accessMode === "guest"
+          ? "El Spotify Embed todavía se está preparando."
+          : "Conecta el reproductor de Spotify antes de empezar otra ronda.",
+      );
       return;
     }
 
@@ -125,7 +239,18 @@ export default function GrupoPage() {
     setPaused(false);
 
     try {
-      await preparePlayback();
+      if (accessMode === "spotify") await preparePlayback();
+
+      let pool = tracks.filter((t) => !playedRef.current.has(t.id));
+      if (pool.length === 0) {
+        playedRef.current.clear();
+        pool = tracks;
+      }
+      const picked = pool[Math.floor(Math.random() * pool.length)];
+      playedRef.current.add(picked.id);
+      setSong(picked);
+      setTimeLeft(ROUND_MS);
+
       setPhase("spinning");
 
       const n = CATEGORIES.length;
@@ -139,19 +264,13 @@ export default function GrupoPage() {
       setCategory(target);
       if (!muted) playStop();
 
-      let pool = tracks.filter((t) => !playedRef.current.has(t.id));
-      if (pool.length === 0) {
-        playedRef.current.clear();
-        pool = tracks;
+      if (accessMode === "guest") {
+        spotifyEmbed.play(picked.spotifyTrackId, guestClipStartSeconds(picked));
+      } else {
+        await play(picked.spotifyTrackId, clipStartMs(picked.id, picked.durationMs));
       }
-      const picked = pool[Math.floor(Math.random() * pool.length)];
-      playedRef.current.add(picked.id);
-      setSong(picked);
-      setTimeLeft(ROUND_MS);
-
-      await play(picked.spotifyTrackId, clipStartMs(picked.id, picked.durationMs));
       setPhase("playing");
-      if (!historyRecordedRef.current && playlist?.id) {
+      if (accessMode === "spotify" && !historyRecordedRef.current && playlist?.id) {
         historyRecordedRef.current = true;
         void fetch("/api/playlists/history", {
           method: "POST",
@@ -181,7 +300,8 @@ export default function GrupoPage() {
     setPaused(false);
     setError(null);
     try {
-      await pause();
+      if (accessMode === "guest") spotifyEmbed.pause();
+      else await pause();
     } catch (e) {
       setError((e as Error).message);
     }
@@ -202,11 +322,14 @@ export default function GrupoPage() {
   async function togglePause() {
     setError(null);
     try {
-      if (paused) {
-        await resume();
+      const shouldResume = paused || (accessMode === "guest" && !spotifyEmbed.isPlaying);
+      if (shouldResume) {
+        if (accessMode === "guest") spotifyEmbed.resume();
+        else await resume();
         setPaused(false);
       } else {
-        await pause();
+        if (accessMode === "guest") spotifyEmbed.pause();
+        else await pause();
         setPaused(true);
       }
     } catch (e) {
@@ -218,8 +341,12 @@ export default function GrupoPage() {
     if (!song) return;
     setError(null);
     try {
-      await ensureDevice();
-      await play(song.spotifyTrackId, clipStartMs(song.id, song.durationMs));
+      if (accessMode === "guest") {
+        spotifyEmbed.play(song.spotifyTrackId, guestClipStartSeconds(song));
+      } else {
+        await ensureDevice();
+        await play(song.spotifyTrackId, clipStartMs(song.id, song.durationMs));
+      }
       if (phase === "playing") {
         setTimeLeft(ROUND_MS);
         setPaused(false);
@@ -229,10 +356,24 @@ export default function GrupoPage() {
     }
   }
 
+  function changePlaylist() {
+    setPlaylist(null);
+    setTracks([]);
+    setAnswerOpen(false);
+    resetRound();
+  }
+
+  function changeAccessMode() {
+    changePlaylist();
+    setAccessMode("choose");
+    router.replace("/grupo");
+  }
+
   function mainAction() {
     if (phase === "idle" || phase === "revealed") {
-      if (playerStatus !== "ready") {
-        setError("Conecta el reproductor de Spotify antes de empezar otra ronda.");
+      const playbackReady = accessMode === "guest" ? spotifyEmbed.ready : playerStatus === "ready";
+      if (!playbackReady) {
+        setError(accessMode === "guest" ? "Espera a que el Spotify Embed esté listo." : "Conecta Spotify para continuar.");
         return;
       }
       return void spin();
@@ -241,6 +382,7 @@ export default function GrupoPage() {
   }
 
   if (!playlist) {
+    const showAccessChoice = accessMode === "choose" || (accessMode === "spotify" && spotifySession !== true);
     return (
       <main className="mx-auto flex w-full max-w-md flex-col gap-6 px-4 pb-16 pt-6">
         <header className="flex items-center justify-between">
@@ -252,15 +394,153 @@ export default function GrupoPage() {
           </Link>
           <span className="text-xs tracking-[0.2em] text-muted">MELOMANIA GRUPO</span>
         </header>
-        <PlaylistPicker
-          title="JUGAR EN GRUPO"
-          subtitle="Elige la playlist de la ronda"
-          returnTo="/grupo"
-          continueLabel="Continuar al juego"
-          busy={loadingTracks}
-          error={error}
-          onPick={({ playlistId }) => openPlaylist(playlistId)}
-        />
+
+        {showAccessChoice ? (
+          <section className="flex flex-col gap-4 rounded-3xl border border-line bg-card p-5">
+            <div>
+              <p className="text-xs tracking-[0.2em] text-muted">JUGAR EN GRUPO</p>
+              <h1 className="mt-2 text-2xl font-black">¿Cómo quieren empezar?</h1>
+              <p className="mt-2 text-sm text-muted">
+                Elige una forma de entrar. La partida y sus reglas son las mismas para todos.
+              </p>
+            </div>
+            {loginError && (
+              <p role="alert" className="text-sm text-rose">
+                {loginError === "scopes"
+                  ? "Spotify no concedió los permisos necesarios. Intenta iniciar sesión de nuevo."
+                  : "No se pudo iniciar sesión con Spotify. Inténtalo otra vez."}
+              </p>
+            )}
+            {spotifySession === true ? (
+              <button
+                type="button"
+                onClick={() => setAccessMode("spotify")}
+                className="w-full rounded-full bg-lime py-4 font-bold text-background transition hover:brightness-110"
+              >
+                Iniciar con Spotify
+              </button>
+            ) : spotifySession === false ? (
+              <a
+                href={SPOTIFY_GROUP_LOGIN}
+                className="w-full rounded-full bg-lime py-4 text-center font-bold text-background transition hover:brightness-110"
+              >
+                Iniciar con Spotify
+              </a>
+            ) : (
+              <button
+                type="button"
+                disabled
+                className="w-full rounded-full bg-lime py-4 font-bold text-background opacity-50"
+              >
+                Verificando sesión…
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={chooseGuestMode}
+              className="w-full rounded-full border border-violet/60 bg-card-soft py-4 font-bold text-foreground transition hover:bg-violet/20"
+            >
+              Iniciar como invitado
+            </button>
+            <p className="text-center text-xs text-muted">
+              Invitado: elige una playlist del catálogo público. No necesitas conectar una cuenta a MeloMania.
+            </p>
+          </section>
+        ) : accessMode === "guest" ? (
+          <section className="flex flex-col gap-4 rounded-3xl border border-line bg-card p-5">
+            <div>
+              <p className="text-xs tracking-[0.2em] text-muted">MODO INVITADO · GRUPO</p>
+              <h1 className="mt-2 text-2xl font-black">Elige una playlist</h1>
+              <p className="mt-2 text-sm text-muted">
+                Estas listas se copiaron al catálogo público para jugar sin conectar MeloMania a Spotify.
+              </p>
+            </div>
+            {loadingPublicPlaylists ? (
+              <p className="py-4 text-center text-sm text-muted">Cargando playlists…</p>
+            ) : publicPlaylists.length > 0 ? (
+              <>
+                <div className="flex max-h-72 flex-col gap-2 overflow-y-auto" aria-label="Playlists públicas">
+                  {publicPlaylists.map((item) => {
+                    const selected = selectedPublicPlaylistId === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        aria-pressed={selected}
+                        disabled={loadingTracks}
+                        onClick={() => setSelectedPublicPlaylistId(item.id)}
+                        className={`flex items-center gap-3 rounded-2xl border bg-card-soft p-2 text-left transition disabled:opacity-40 ${
+                          selected ? "border-violet ring-2 ring-violet/40" : "border-line hover:border-violet/60"
+                        }`}
+                      >
+                    <span className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-[#3c2a7a] to-violet-soft text-xl">
+                      {item.image ? (
+                        <Image src={item.image} alt="" fill sizes="48px" className="object-cover" />
+                      ) : (
+                        "♪"
+                      )}
+                    </span>
+                        <span className="min-w-0 flex-1 truncate font-medium">{item.name}</span>
+                        <span
+                          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-bold ${
+                            selected ? "bg-violet text-foreground" : "text-muted"
+                          }`}
+                          aria-hidden
+                        >
+                          {selected ? "✓" : ""}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void openSelectedPublicPlaylist()}
+                  disabled={!selectedPublicPlaylistId || loadingTracks}
+                  className="w-full rounded-full bg-lime py-4 font-bold text-background transition hover:brightness-110 disabled:opacity-40"
+                >
+                  {loadingTracks ? "Cargando canciones…" : "Continuar al juego"}
+                </button>
+              </>
+            ) : (
+              <p className="rounded-2xl border border-line bg-background p-4 text-center text-sm text-muted">
+                Todavía no hay playlists disponibles en el catálogo público.
+              </p>
+            )}
+            {(publicPlaylistError || error) && (
+              <p role="alert" className="text-sm text-rose">{publicPlaylistError ?? error}</p>
+            )}
+            <p className="text-xs text-muted">
+              El Embed de Spotify queda visible durante la partida. Spotify puede limitar previews o bloquear el inicio automático.
+            </p>
+            <button
+              type="button"
+              onClick={() => setAccessMode("choose")}
+              className="self-center text-sm text-muted underline underline-offset-4"
+            >
+              Cambiar forma de jugar
+            </button>
+          </section>
+        ) : (
+          <div className="flex flex-col gap-4">
+            <PlaylistPicker
+              title="JUGAR EN GRUPO · SPOTIFY"
+              subtitle="Elige la playlist de la ronda"
+              returnTo="/grupo?modo=spotify"
+              continueLabel="Continuar al juego"
+              busy={loadingTracks}
+              error={error}
+              onPick={({ playlistId }) => openPlaylist(playlistId, "spotify")}
+            />
+            <button
+              type="button"
+              onClick={() => setAccessMode("choose")}
+              className="self-center text-sm text-muted underline underline-offset-4"
+            >
+              Cambiar forma de jugar
+            </button>
+          </div>
+        )}
       </main>
     );
   }
@@ -277,25 +557,34 @@ export default function GrupoPage() {
     : null;
   const timeUp = phase === "playing" && timeLeft === 0;
   const spinningDisc = running;
-  const playerStatusLabel = {
-    loading: "Preparando reproductor…",
-    disconnected: "Reproductor listo para conectar",
-    connecting: "Conectando Spotify…",
-    ready: "Reproductor conectado",
-    error: "Reproductor desconectado",
-  }[playerStatus];
+  const playbackReady = accessMode === "guest" ? spotifyEmbed.ready : playerStatus === "ready";
+  const playerStatusLabel = accessMode === "guest"
+    ? spotifyEmbed.error
+      ? "Embed con error"
+      : !spotifyEmbed.ready
+        ? "Preparando Spotify Embed…"
+        : spotifyEmbed.isPlaying
+          ? "Spotify Embed reproduciendo"
+          : "Spotify Embed listo"
+    : {
+        loading: "Preparando reproductor…",
+        disconnected: "Reproductor listo para conectar",
+        connecting: "Conectando Spotify…",
+        ready: "Reproductor conectado",
+        error: "Reproductor desconectado",
+      }[playerStatus];
   const needsSpotifyReauthorization = [error, playerError].some((message) =>
     message?.toLowerCase().includes("invalid token scopes"),
   );
   const mainLabel =
     phase === "preparing"
-      ? "Conectando Spotify…"
+      ? accessMode === "guest" ? "Preparando Embed…" : "Conectando Spotify…"
       : phase === "spinning"
         ? "Girando…"
         : phase === "playing"
           ? "Revelar respuesta"
-          : playerStatus !== "ready"
-            ? "Conecta Spotify para continuar"
+          : !playbackReady
+            ? accessMode === "guest" ? "Preparando Spotify Embed…" : "Conecta Spotify para continuar"
             : "Girar categorías";
 
   return (
@@ -340,14 +629,29 @@ export default function GrupoPage() {
         </div>
       </header>
 
+      {accessMode === "guest" && showGuestSpoilerWarning && (
+        <aside
+          role="status"
+          className="fixed inset-x-4 top-4 z-50 mx-auto flex max-w-xl items-center gap-3 rounded-2xl border border-amber-400/50 bg-[#241d0c]/95 p-4 text-sm text-amber-100 shadow-xl backdrop-blur"
+        >
+          <span aria-hidden="true" className="text-xl">⚠️</span>
+          <p>
+            <strong>¡Ojo con el spoiler!</strong> Más abajo está el reproductor de Spotify.
+            Si sigues bajando, podrías ver la canción que está sonando.
+          </p>
+        </aside>
+      )}
+
       <section className="flex items-center justify-between gap-4 rounded-2xl border border-line bg-card p-4">
         <div className="min-w-0">
-          <p className="text-xs tracking-[0.2em] text-muted">PLAYLIST ACTIVA</p>
+          <p className="text-xs tracking-[0.2em] text-muted">
+            {accessMode === "guest" ? "PLAYLIST PÚBLICA · INVITADO" : "PLAYLIST ACTIVA · SPOTIFY"}
+          </p>
           <p className="truncate text-lg font-bold">{playlist.name}</p>
           <p className="text-xs text-muted" aria-live="polite">{playerStatusLabel}</p>
         </div>
-        <div className="flex shrink-0 gap-2">
-          {playerStatus !== "ready" && (
+        <div className="flex shrink-0 flex-wrap justify-end gap-2">
+          {accessMode === "spotify" && playerStatus !== "ready" && (
             <button
               type="button"
               onClick={reconectar}
@@ -361,15 +665,19 @@ export default function GrupoPage() {
           )}
           <button
             type="button"
-            onClick={() => {
-              setPlaylist(null);
-              setTracks([]);
-              resetRound();
-            }}
+            onClick={changePlaylist}
             disabled={locked}
             className="rounded-full border border-line px-4 py-2 text-sm text-muted transition hover:text-foreground disabled:opacity-40"
           >
-            Cambiar
+            Cambiar playlist
+          </button>
+          <button
+            type="button"
+            onClick={changeAccessMode}
+            disabled={locked}
+            className="rounded-full border border-line px-4 py-2 text-sm text-muted transition hover:text-foreground disabled:opacity-40"
+          >
+            Cambiar modo
           </button>
         </div>
       </section>
@@ -424,7 +732,7 @@ export default function GrupoPage() {
             phase === "preparing" ||
             phase === "spinning" ||
             tracks.length === 0 ||
-            ((phase === "idle" || phase === "revealed") && playerStatus !== "ready")
+            ((phase === "idle" || phase === "revealed") && !playbackReady)
           }
           className="w-full rounded-full bg-lime py-5 text-xl font-bold text-background shadow-[0_10px_30px_-8px_rgba(0,0,0,0.9)] transition hover:brightness-110 disabled:opacity-40 sm:shadow-none"
         >
@@ -432,14 +740,25 @@ export default function GrupoPage() {
         </button>
       </div>
 
-      <section className="flex flex-col gap-6 rounded-3xl border border-violet/60 bg-card p-4 shadow-[0_0_60px_-20px_rgba(124,92,255,0.7)] sm:p-6 lg:p-8">
+      <section
+        ref={nowPlayingRef}
+        className="flex flex-col gap-6 rounded-3xl border border-violet/60 bg-card p-4 shadow-[0_0_60px_-20px_rgba(124,92,255,0.7)] sm:p-6 lg:p-8"
+      >
         <div className="flex items-center justify-between">
           <p className="text-xs tracking-[0.2em] text-muted">AHORA SUENA</p>
           <p className="text-sm text-muted">
             {phase === "idle" && "Gira para empezar"}
-            {phase === "preparing" && "Conectando el reproductor…"}
+            {phase === "preparing" && (accessMode === "guest" ? "Preparando Spotify Embed…" : "Conectando el reproductor…")}
             {phase === "spinning" && "Girando…"}
-            {phase === "playing" && (timeUp ? "¡Tiempo!" : paused ? "En pausa" : "Escuchad y debatid")}
+            {phase === "playing" && (
+              timeUp
+                ? "¡Tiempo!"
+                : paused
+                  ? "En pausa"
+                  : accessMode === "guest" && !spotifyEmbed.isPlaying
+                    ? "Toca Play en el Spotify Embed"
+                    : "Escuchad y debatid"
+            )}
             {phase === "revealed" && "Respuesta"}
           </p>
         </div>
@@ -487,7 +806,9 @@ export default function GrupoPage() {
                     onClick={togglePause}
                     className="w-full flex-1 rounded-full border border-violet/60 py-3 font-semibold text-foreground transition hover:bg-violet/20"
                   >
-                    {paused ? "▶ Reanudar" : "⏸ Pausar"}
+                    {paused || (accessMode === "guest" && !spotifyEmbed.isPlaying)
+                      ? "▶ Reanudar"
+                      : "⏸ Pausar"}
                   </button>
                 )}
                 <button
@@ -519,8 +840,8 @@ export default function GrupoPage() {
 
         </div>
 
-        {(error || playerError) && (
-          <p className="text-center text-sm text-rose">{error ?? playerError}</p>
+        {(error || playerError || (accessMode === "guest" && spotifyEmbed.error)) && (
+          <p className="text-center text-sm text-rose">{error ?? playerError ?? spotifyEmbed.error}</p>
         )}
         {needsSpotifyReauthorization && (
           <a
@@ -531,6 +852,24 @@ export default function GrupoPage() {
           </a>
         )}
       </section>
+      {accessMode === "guest" && (
+        <section className="mt-[2000px] flex flex-col gap-3 rounded-2xl border border-line bg-card p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs tracking-[0.2em] text-muted">SPOTIFY EMBED · VISIBLE</p>
+            <p className="text-xs text-muted" aria-live="polite">
+              {spotifyEmbed.isPlaying ? "Reproduciendo" : spotifyEmbed.ready ? "Listo / en pausa" : "Cargando…"}
+            </p>
+          </div>
+          <div
+            ref={spotifyEmbed.containerRef}
+            className="min-h-[152px] overflow-hidden rounded-xl bg-background"
+          />
+          <p className="text-xs text-muted">
+            Si el audio no comienza automáticamente, inicia la reproducción con Play en el Embed.
+            {spotifyEmbed.error ? ` ${spotifyEmbed.error}` : ""}
+          </p>
+        </section>
+      )}
       {answerOpen && phase === "revealed" && song && chosen && (
         <div className="fixed inset-0 z-[60] flex min-h-dvh items-center justify-center overflow-y-auto bg-background/95 px-4 py-8 backdrop-blur">
           <section
@@ -585,12 +924,12 @@ export default function GrupoPage() {
             <button
               type="button"
               onClick={mainAction}
-              disabled={playerStatus !== "ready"}
+              disabled={!playbackReady}
               className="w-full max-w-md rounded-full bg-lime py-5 text-xl font-black text-background transition hover:brightness-110 disabled:opacity-40 sm:text-2xl"
             >
-              {playerStatus === "ready" ? "↻ Girar nuevamente" : "Conecta Spotify para continuar"}
+              {playbackReady ? "↻ Girar nuevamente" : accessMode === "guest" ? "Preparando Embed…" : "Conecta Spotify para continuar"}
             </button>
-            {playerStatus !== "ready" && (
+            {accessMode === "spotify" && playerStatus !== "ready" && (
               <button
                 type="button"
                 onClick={reconectar}

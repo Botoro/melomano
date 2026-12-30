@@ -10,7 +10,7 @@ export async function GET() {
   const db = getDb();
   const { data, error } = await db
     .from("group_playlist_history")
-    .select("playlists!inner(name, spotify_playlist_id)")
+    .select("playlists!inner(name, spotify_playlist_id, image_url)")
     .eq("user_id", profileId)
     .order("last_played_at", { ascending: false })
     .limit(50);
@@ -18,12 +18,12 @@ export async function GET() {
 
   const playlists = (data ?? []).flatMap((entry) => {
     const related = entry.playlists as unknown as
-      | { name: string; spotify_playlist_id: string }
-      | { name: string; spotify_playlist_id: string }[]
+      | { name: string; spotify_playlist_id: string; image_url: string | null }
+      | { name: string; spotify_playlist_id: string; image_url: string | null }[]
       | null;
     const playlist = Array.isArray(related) ? related[0] : related;
     return playlist
-      ? [{ id: playlist.spotify_playlist_id, name: playlist.name, image: null }]
+      ? [{ id: playlist.spotify_playlist_id, name: playlist.name, image: playlist.image_url }]
       : [];
   });
 

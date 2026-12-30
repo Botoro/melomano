@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "env -u NODE_ENV next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "sync:public-catalog": "node --env-file-if-exists=.env.local scripts/sync-public-catalog.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.121.0",
