@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { ComoSeJuegaModal } from "@/components/como-se-juega";
 
 const DISC_BG =
   "conic-gradient(from 0deg, transparent 0deg, rgba(255,255,255,0.14) 35deg, transparent 80deg, transparent 180deg, rgba(255,255,255,0.08) 215deg, transparent 260deg), repeating-radial-gradient(circle at center, #15151f 0 2px, #0b0b12 3px 4px)";
@@ -10,6 +11,7 @@ const DISC_BG =
 export default function Home() {
   const [loggedIn, setLoggedIn] = useState<boolean | null>(null);
   const [spotifyLoginVisible, setSpotifyLoginVisible] = useState(false);
+  const [comoJugarOpen, setComoJugarOpen] = useState(false);
   const discClickCount = useRef(0);
 
   useEffect(() => {
@@ -56,6 +58,16 @@ export default function Home() {
         </h1>
       </section>
 
+      <button
+        type="button"
+        onClick={() => setComoJugarOpen(true)}
+        className="rounded-full border border-line bg-card px-5 py-2 text-sm font-semibold text-foreground transition hover:border-violet/60"
+      >
+        ¿Cómo se juega?
+      </button>
+
+      <ComoSeJuegaModal open={comoJugarOpen} onClose={() => setComoJugarOpen(false)} />
+
       <Suspense fallback={null}>
         <LoginErrorMessage />
       </Suspense>
@@ -84,7 +96,7 @@ export default function Home() {
               href="/cartilla"
               className="w-full rounded-full border border-line bg-card py-4 text-lg font-bold text-foreground transition hover:brightness-110"
             >
-              Cartillas para WhatsApp
+              Cartones para WhatsApp
             </Link>
           </div>
           <a href="/api/auth/logout" className="text-sm text-muted underline-offset-4 hover:underline">

@@ -45,7 +45,7 @@ export function CartillasPanel() {
     if (!canvas) return;
     const count = quantity;
     if (!Number.isInteger(count) || count < 1 || count > 50) {
-      setError("Elige entre 1 y 50 cartillas.");
+      setError("Elige entre 1 y 50 cartones.");
       return;
     }
 
@@ -61,20 +61,20 @@ export function CartillasPanel() {
         const signature = colors.join("|");
         if (usedCards.has(signature)) {
           attempts++;
-          if (attempts > count * 10) throw new Error("No se pudieron generar cartillas distintas.");
+          if (attempts > count * 10) throw new Error("No se pudieron generar cartones distintos.");
           continue;
         }
         usedCards.add(signature);
         drawCartilla(canvas, colors);
         const jpeg = await canvasJpeg(canvas);
         cards.push(new Uint8Array(await jpeg.arrayBuffer()));
-        setProgress(`Preparando cartilla ${cards.length} de ${count}…`);
+        setProgress(`Preparando cartón ${cards.length} de ${count}…`);
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       }
 
       const pdf = cartillasPdf(cards);
-      download(pdf, `cartillas-melomania-${count}.pdf`);
-      setProgress(`PDF listo: ${count} cartilla${count === 1 ? "" : "s"}.`);
+      download(pdf, `cartones-melomania-${count}.pdf`);
+      setProgress(`PDF listo: ${count} cartón${count === 1 ? "" : "es"}.`);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -95,7 +95,7 @@ export function CartillasPanel() {
       >
         <div>
           <p className="text-xs tracking-[0.2em] text-muted">SESIÓN DE GRUPO</p>
-          <p className="mt-1 text-sm text-muted">Cada participante escanea el QR y recibe su propia cartilla.</p>
+          <p className="mt-1 text-sm text-muted">Cada participante escanea el QR y recibe su propio cartón.</p>
         </div>
         {qr && <Image src={qr} alt="QR para unirse" width={256} height={256} unoptimized className="rounded-2xl bg-white p-2" />}
         {joinUrl && <p className="break-all text-xs text-muted">{joinUrl}</p>}
@@ -108,18 +108,18 @@ export function CartillasPanel() {
         </button>
       </section>
 
-      <p className="text-center text-xs tracking-[0.2em] text-muted">CARTILLAS PARA IMPRIMIR</p>
+      <p className="text-center text-xs tracking-[0.2em] text-muted">CARTONES PARA IMPRIMIR</p>
 
       <canvas ref={canvasRef} className="hidden" aria-hidden />
       <section className="flex flex-col gap-4 rounded-3xl border border-line bg-card p-5">
         <div>
-          <p className="font-semibold">Cartillas para imprimir</p>
+          <p className="font-semibold">Cartones para imprimir</p>
           <p className="mt-1 text-sm text-muted">
             Todas tendrán combinaciones distintas; el PDF las acomoda de a dos por página horizontal.
           </p>
         </div>
         <label className="flex flex-col gap-2 text-sm text-muted">
-          Cantidad de cartillas (1–50)
+          Cantidad de cartones (1–50)
           <input
             type="number"
             min={1}
@@ -137,7 +137,7 @@ export function CartillasPanel() {
           disabled={busy}
           className="rounded-full bg-lime py-4 text-lg font-bold text-background transition hover:brightness-110 disabled:opacity-40"
         >
-          {busy ? "Creando PDF…" : "Crear cartillas para imprimir"}
+          {busy ? "Creando PDF…" : "Crear cartones para imprimir"}
         </button>
         {progress && <p className="text-center text-sm text-muted">{progress}</p>}
         {error && <p className="text-sm text-rose">{error}</p>}
@@ -149,7 +149,7 @@ export function CartillasPanel() {
 function canvasJpeg(canvas: HTMLCanvasElement): Promise<Blob> {
   return new Promise((resolve, reject) => {
     canvas.toBlob(
-      (blob) => (blob ? resolve(blob) : reject(new Error("No se pudo dibujar la cartilla."))),
+      (blob) => (blob ? resolve(blob) : reject(new Error("No se pudo dibujar el cartón."))),
       "image/jpeg",
       0.9,
     );

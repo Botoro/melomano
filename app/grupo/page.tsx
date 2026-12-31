@@ -10,6 +10,7 @@ import { playStop, playTick, unlockSound } from "@/lib/sound";
 import { useSpotifyPlayer } from "@/lib/spotify/use-player";
 import { useSpotifyIframePlayer } from "@/lib/spotify/use-iframe-player";
 import { CartillasPanel } from "@/components/cartillas-panel";
+import { ComoSeJuegaModal } from "@/components/como-se-juega";
 import { PlaylistPicker } from "@/components/playlist-picker";
 
 type Track = {
@@ -77,6 +78,8 @@ function GrupoGame() {
   } = useSpotifyPlayer(accessMode === "spotify" && playlist !== null);
   const [reconnecting, setReconnecting] = useState(false);
   const [cartillasOpen, setCartillasOpen] = useState(false);
+  const [ajustesOpen, setAjustesOpen] = useState(false);
+  const [comoJugarOpen, setComoJugarOpen] = useState(false);
   const [tracks, setTracks] = useState<Track[]>([]);
   const spotifyEmbed = useSpotifyIframePlayer(
     accessMode === "guest" && playlist !== null,
@@ -356,6 +359,15 @@ function GrupoGame() {
     }
   }
 
+  async function goHome() {
+    if (accessMode === "guest") {
+      pauseEmbed();
+    } else {
+      await pause().catch(() => undefined);
+    }
+    router.push("/");
+  }
+
   function changePlaylist() {
     setPlaylist(null);
     setTracks([]);
@@ -592,21 +604,45 @@ function GrupoGame() {
       <header className="flex items-center justify-between">
         <Link
           href="/"
-          className="inline-flex items-center gap-2 rounded-full border border-line bg-card px-4 py-2 text-sm font-medium text-foreground transition hover:border-violet/60"
+          onClick={(event) => {
+            event.preventDefault();
+            void goHome();
+          }}
+          aria-label="Inicio"
+          className="inline-flex h-9 items-center justify-center gap-2 rounded-full border border-line bg-card px-3 text-sm font-medium text-foreground transition hover:border-violet/60 sm:h-auto sm:px-4 sm:py-2"
         >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-            <path d="M19 12H5M11 6l-6 6 6 6" />
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M3 10.5 12 3l9 7.5V21a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" />
           </svg>
-          Inicio
+          <span className="hidden sm:inline">Inicio</span>
         </Link>
         <div className="flex items-center gap-3">
-          <span className="text-xs tracking-[0.2em] text-muted">MELOMANIA GRUPO</span>
+          <span className="hidden text-xs tracking-[0.2em] text-muted sm:inline">MELOMANIA GRUPO</span>
           <button
             type="button"
             onClick={() => setCartillasOpen(true)}
             className="rounded-full border border-violet/60 px-3 py-1.5 text-xs font-semibold text-foreground transition hover:bg-violet/20"
           >
-            Cartillas
+            Cartones
+          </button>
+          <button
+            type="button"
+            onClick={() => setComoJugarOpen(true)}
+            aria-label="Cómo se juega"
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-line text-sm font-bold text-muted transition hover:text-foreground"
+          >
+            ?
+          </button>
+          <button
+            type="button"
+            onClick={() => setAjustesOpen(true)}
+            aria-label="Ajustes de partida"
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-line text-muted transition hover:text-foreground sm:hidden"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <circle cx="12" cy="12" r="3" />
+              <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+            </svg>
           </button>
           <button
             type="button"
@@ -642,7 +678,7 @@ function GrupoGame() {
         </aside>
       )}
 
-      <section className="flex items-center justify-between gap-4 rounded-2xl border border-line bg-card p-4">
+      <section className="hidden items-center justify-between gap-4 rounded-2xl border border-line bg-card p-4 sm:flex">
         <div className="min-w-0">
           <p className="text-xs tracking-[0.2em] text-muted">
             {accessMode === "guest" ? "PLAYLIST PÚBLICA · INVITADO" : "PLAYLIST ACTIVA · SPOTIFY"}
@@ -764,7 +800,7 @@ function GrupoGame() {
         </div>
 
         <div className="relative">
-        <div className="flex flex-col items-center gap-6 sm:flex-row">
+        <div className="hidden items-center gap-6 sm:flex sm:flex-row">
           <div className="relative aspect-square w-40 shrink-0 sm:w-48">
             <div className="absolute inset-0 rounded-full border border-violet/20" />
             <div
@@ -838,6 +874,75 @@ function GrupoGame() {
           </div>
         </div>
 
+        </div>
+
+        <div className="flex flex-col gap-5 sm:hidden">
+          <div className="flex items-center gap-4">
+            <div className="relative h-14 w-14 shrink-0">
+              <svg viewBox="0 0 48 48" className="h-full w-full -rotate-90" aria-hidden>
+                <circle cx="24" cy="24" r="20" fill="none" stroke="#272737" strokeWidth="4" />
+                <circle
+                  cx="24"
+                  cy="24"
+                  r="20"
+                  fill="none"
+                  stroke="#c6f753"
+                  strokeWidth="4"
+                  strokeLinecap="round"
+                  strokeDasharray={RING_LENGTH}
+                  strokeDashoffset={RING_LENGTH * (1 - timeLeft / ROUND_MS)}
+                />
+              </svg>
+              <span className="absolute inset-0 flex items-center justify-center text-base font-black">
+                {Math.ceil(timeLeft / 1000)}
+              </span>
+            </div>
+            <div className="flex h-12 min-w-0 flex-1 items-center justify-between gap-[3px]">
+              {WAVE.map((h, i) => (
+                <span
+                  key={i}
+                  className="w-[3px] rounded-full bg-violet transition-[height] duration-200"
+                  style={{
+                    height: `${
+                      spinningDisc ? Math.round(h * (0.35 + 0.65 * Math.abs(Math.sin(timeLeft / 120 + i)))) : h
+                    }%`,
+                    opacity: phase === "playing" ? 1 : 0.45,
+                  }}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="flex items-center justify-center gap-6">
+            <button
+              type="button"
+              onClick={replay}
+              disabled={!song}
+              aria-label="Reproducir de nuevo"
+              className="flex h-14 w-14 items-center justify-center rounded-full border border-line bg-card-soft text-muted transition hover:text-foreground disabled:opacity-40"
+            >
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                <path d="M3 3v5h5" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              onClick={togglePause}
+              disabled={!song || timeUp}
+              aria-label={paused || (accessMode === "guest" && !spotifyEmbed.isPlaying) ? "Reanudar" : "Pausar"}
+              className="flex h-20 w-20 items-center justify-center rounded-full bg-violet text-foreground shadow-[0_0_30px_-6px_rgba(124,92,255,0.9)] transition hover:brightness-110 disabled:opacity-40"
+            >
+              {paused || (accessMode === "guest" && !spotifyEmbed.isPlaying) ? (
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                  <path d="M7 4.5v15l12-7.5z" />
+                </svg>
+              ) : (
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                  <path d="M6 4.5h4v15H6zM14 4.5h4v15h-4z" />
+                </svg>
+              )}
+            </button>
+          </div>
         </div>
 
         {(error || playerError || (accessMode === "guest" && spotifyEmbed.error)) && (
@@ -956,7 +1061,7 @@ function GrupoGame() {
           className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-line bg-background p-5 sm:rounded-3xl"
         >
           <div className="mb-4 flex items-center justify-between">
-            <p className="text-xs tracking-[0.2em] text-muted">CARTILLAS</p>
+            <p className="text-xs tracking-[0.2em] text-muted">CARTONES</p>
             <button
               type="button"
               onClick={() => setCartillasOpen(false)}
@@ -968,6 +1073,80 @@ function GrupoGame() {
           <CartillasPanel />
         </div>
       </div>
+      <ComoSeJuegaModal open={comoJugarOpen} onClose={() => setComoJugarOpen(false)} />
+      {playlist && (
+        <div
+          className={`fixed inset-0 z-50 flex items-end justify-center bg-black/75 sm:hidden ${
+            ajustesOpen ? "" : "hidden"
+          }`}
+          onClick={() => setAjustesOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="ajustes-title"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-h-[90dvh] overflow-y-auto rounded-t-3xl border border-line bg-background p-5"
+          >
+            <div className="mb-4 flex items-center justify-between">
+              <p id="ajustes-title" className="text-xs tracking-[0.2em] text-muted">AJUSTES DE PARTIDA</p>
+              <button
+                type="button"
+                onClick={() => setAjustesOpen(false)}
+                className="rounded-full border border-line px-4 py-2 text-sm text-muted transition hover:text-foreground"
+              >
+                Cerrar
+              </button>
+            </div>
+            <div className="flex flex-col gap-4 rounded-2xl border border-line bg-card p-4">
+              <div className="min-w-0">
+                <p className="text-xs tracking-[0.2em] text-muted">
+                  {accessMode === "guest" ? "PLAYLIST PÚBLICA · INVITADO" : "PLAYLIST ACTIVA · SPOTIFY"}
+                </p>
+                <p className="truncate text-lg font-bold">{playlist.name}</p>
+                <p className="text-xs text-muted" aria-live="polite">{playerStatusLabel}</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {accessMode === "spotify" && playerStatus !== "ready" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAjustesOpen(false);
+                      void reconectar();
+                    }}
+                    disabled={locked || reconnecting || playerStatus === "loading" || playerStatus === "connecting"}
+                    className="rounded-full border border-violet/60 px-4 py-2 text-sm text-foreground transition hover:bg-violet/20 disabled:opacity-40"
+                  >
+                    Reintentar conexión
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAjustesOpen(false);
+                    changePlaylist();
+                  }}
+                  disabled={locked}
+                  className="rounded-full border border-line px-4 py-2 text-sm text-muted transition hover:text-foreground disabled:opacity-40"
+                >
+                  Cambiar playlist
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAjustesOpen(false);
+                    changeAccessMode();
+                  }}
+                  disabled={locked}
+                  className="rounded-full border border-line px-4 py-2 text-sm text-muted transition hover:text-foreground disabled:opacity-40"
+                >
+                  Cambiar modo
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

@@ -33,7 +33,7 @@ function freshCard(): Card {
 
 function loadCard(sessionId: string): Card {
   try {
-    const raw = sessionStorage.getItem(storageKey(sessionId));
+    const raw = localStorage.getItem(storageKey(sessionId));
     if (raw) return JSON.parse(raw) as Card;
   } catch {
     return freshCard();
@@ -54,7 +54,7 @@ function Entry() {
   if (!sessionId) {
     return (
       <Shell>
-        <p className="text-center text-muted">Escanea el QR del anfitrión para recibir tu cartilla.</p>
+        <p className="text-center text-muted">Escanea el QR del anfitrión para recibir tu cartón.</p>
       </Shell>
     );
   }
@@ -63,13 +63,22 @@ function Entry() {
 
 function CardView({ sessionId }: { sessionId: string }) {
   const router = useRouter();
-  const [card, setCard] = useState<Card>(() => loadCard(sessionId));
+  const [card, setCard] = useState<Card>({ colors: [], marks: Array(CELLS).fill(false), answer: "" });
+  const [loaded, setLoaded] = useState(false);
   const dirty = card.marks.some(Boolean) || card.answer.trim() !== "";
   const [celebrating, setCelebrating] = useState(false);
+  const [mostrandoRespuesta, setMostrandoRespuesta] = useState(false);
+  const [confirmacion, setConfirmacion] = useState<{ mensaje: string; accion: () => void } | null>(null);
 
   useEffect(() => {
-    sessionStorage.setItem(storageKey(sessionId), JSON.stringify(card));
-  }, [card, sessionId]);
+    setCard(loadCard(sessionId));
+    setLoaded(true);
+  }, [sessionId]);
+
+  useEffect(() => {
+    if (!loaded) return;
+    localStorage.setItem(storageKey(sessionId), JSON.stringify(card));
+  }, [card, loaded, sessionId]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -83,8 +92,10 @@ function CardView({ sessionId }: { sessionId: string }) {
   }
 
   function limpiar() {
-    if (!window.confirm("Se borrarán todas tus marcas. ¿Limpiar la cartilla?")) return;
-    setCard((c) => ({ ...c, marks: Array(CELLS).fill(false) }));
+    setConfirmacion({
+      mensaje: "Se borrarán todas tus marcas. ¿Limpiar el cartón?",
+      accion: () => setCard((c) => ({ ...c, marks: Array(CELLS).fill(false) })),
+    });
   }
 
   function toggle(index: number) {
@@ -93,23 +104,57 @@ function CardView({ sessionId }: { sessionId: string }) {
     setCard({ ...card, marks });
   }
 
-  function leave() {
-    if (dirty && !window.confirm("Si sales se perderán tus marcas y tu respuesta. ¿Seguro que quieres salir?")) return;
-    sessionStorage.removeItem(storageKey(sessionId));
+  function salirAlInicio() {
+    localStorage.removeItem(storageKey(sessionId));
     router.push("/");
+  }
+
+  function leave() {
+    if (!dirty) return salirAlInicio();
+    setConfirmacion({
+      mensaje: "Si sales se perderán tus marcas y tu respuesta. ¿Seguro que quieres salir?",
+      accion: salirAlInicio,
+    });
+  }
+
+  if (!loaded) {
+    return (
+      <Shell>
+        <p className="text-center text-muted">Cargando cartón…</p>
+      </Shell>
+    );
   }
 
   return (
     <Shell>
       <header className="flex items-center justify-between">
-        <span className="text-xs tracking-[0.2em] text-muted">MI CARTILLA</span>
-        <button
-          type="button"
-          onClick={leave}
-          className="rounded-full border border-line px-4 py-2 text-sm text-muted transition hover:text-foreground"
-        >
-          Salir
-        </button>
+        <span className="text-xs tracking-[0.2em] text-muted">MI CARTÓN</span>
+        <div className="flex items-center gap-2">
+          {card.marks.some(Boolean) ? (
+            <button
+              type="button"
+              onClick={limpiar}
+              className="rounded-full border border-line px-4 py-2 text-sm text-muted transition hover:text-foreground"
+            >
+              Limpiar cartón
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={reroll}
+              className="rounded-full border border-line px-4 py-2 text-sm text-muted transition hover:text-foreground"
+            >
+              Nuevo cartón
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={leave}
+            className="rounded-full border border-line px-4 py-2 text-sm text-muted transition hover:text-foreground"
+          >
+            Salir
+          </button>
+        </div>
       </header>
 
       <div className="flex flex-col gap-4 rounded-3xl border border-line bg-[#15151f] p-4">
@@ -150,30 +195,78 @@ function CardView({ sessionId }: { sessionId: string }) {
         </div>
       </div>
 
-      {!card.marks.some(Boolean) ? (
+      <div className="flex gap-3">
         <button
           type="button"
-          onClick={reroll}
-          className="rounded-full border border-violet/60 py-3 font-semibold text-foreground transition hover:bg-violet/20"
+          onClick={() => setMostrandoRespuesta(true)}
+          className="flex-1 rounded-full border border-line py-3 font-semibold text-muted transition hover:text-foreground"
         >
-          Nueva cartilla
+          Mostrar respuesta
         </button>
-      ) : (
         <button
           type="button"
-          onClick={limpiar}
-          className="rounded-full border border-line py-3 font-semibold text-muted transition hover:text-foreground"
+          onClick={() => setCard((c) => ({ ...c, answer: "" }))}
+          className="flex-1 rounded-full border border-violet/60 py-3 font-semibold text-foreground transition hover:bg-violet/20"
         >
-          Limpiar cartilla
+          Nueva ronda
         </button>
+      </div>
+      {confirmacion && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+          onClick={() => setConfirmacion(null)}
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="confirmacion-mensaje"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-3xl border border-line bg-card p-6 text-center"
+          >
+            <p id="confirmacion-mensaje" className="text-base font-semibold">{confirmacion.mensaje}</p>
+            <div className="mt-6 flex gap-3">
+              <button
+                type="button"
+                onClick={() => setConfirmacion(null)}
+                className="flex-1 rounded-full border border-line py-3 font-semibold text-muted transition hover:text-foreground"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const accion = confirmacion.accion;
+                  setConfirmacion(null);
+                  accion();
+                }}
+                className="flex-1 rounded-full border border-violet/60 py-3 font-semibold text-foreground transition hover:bg-violet/20"
+              >
+                Confirmar
+              </button>
+            </div>
+          </div>
+        </div>
       )}
-      <button
-        type="button"
-        onClick={() => setCard((c) => ({ ...c, answer: "" }))}
-        className="rounded-full border border-violet/60 py-3 font-semibold text-foreground transition hover:bg-violet/20"
-      >
-        Nueva ronda
-      </button>
+      {mostrandoRespuesta && (
+        <div
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-8 bg-background p-6 text-center"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Respuesta"
+        >
+          <p className="text-xs font-semibold tracking-[0.3em] text-muted">RESPUESTA</p>
+          <p className="break-words text-5xl font-black leading-tight text-[#ff5c8a] sm:text-7xl">
+            {card.answer.trim() || "Sin respuesta"}
+          </p>
+          <button
+            type="button"
+            onClick={() => setMostrandoRespuesta(false)}
+            className="rounded-full border border-line px-8 py-3 font-semibold text-muted transition hover:text-foreground"
+          >
+            Cerrar
+          </button>
+        </div>
+      )}
       {celebrating && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"

@@ -11,7 +11,7 @@ export default function CartillaPage() {
         >
           Inicio
         </Link>
-        <span className="text-xs tracking-[0.2em] text-muted">CARTILLAS</span>
+        <span className="text-xs tracking-[0.2em] text-muted">CARTONES</span>
       </header>
       <CartillasPanel />
     </main>
