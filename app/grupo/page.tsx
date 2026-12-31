@@ -542,7 +542,8 @@ function GrupoGame() {
               continueLabel="Continuar al juego"
               busy={loadingTracks}
               error={error}
-              onPick={({ playlistId }) => openPlaylist(playlistId, "spotify")}
+              publicSuggestions
+              onPick={({ playlistId, source }) => openPlaylist(playlistId, source === "public" ? "guest" : "spotify")}
             />
             <button
               type="button"

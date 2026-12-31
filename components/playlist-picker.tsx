@@ -1,10 +1,10 @@
 "use client";
 
 import Image from "next/image";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 type Playlist = { id: string; name: string; image: string | null };
-export type ImportedPlaylist = { playlistId: string; name: string; trackCount: number };
+export type ImportedPlaylist = { playlistId: string; name: string; trackCount: number; source?: "public" };
 
 type PlaylistPickerProps = {
   busy: boolean;
@@ -14,6 +14,7 @@ type PlaylistPickerProps = {
   returnTo: "/grupo" | "/grupo?modo=spotify" | "/solitario";
   continueLabel: string;
   onPick: (playlist: ImportedPlaylist) => Promise<void> | void;
+  publicSuggestions?: boolean;
 };
 
 const SUGGESTED_PLAYLISTS: Playlist[] = [
@@ -48,6 +49,7 @@ export function PlaylistPicker({
   returnTo,
   continueLabel,
   onPick,
+  publicSuggestions = false,
 }: PlaylistPickerProps) {
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [recentlyPlayed, setRecentlyPlayed] = useState<Playlist[]>([]);
@@ -70,6 +72,22 @@ export function PlaylistPicker({
   const [syncing, setSyncing] = useState(false);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
+  const [publicSuggested, setPublicSuggested] = useState<Playlist[]>([]);
+  const [selectedIsPublic, setSelectedIsPublic] = useState(false);
+
+  useEffect(() => {
+    if (!publicSuggestions) return;
+    let active = true;
+    fetch("/api/guest-playlists", { cache: "no-store" })
+      .then((response) => response.json())
+      .then((data) => {
+        if (active && Array.isArray(data.playlists)) setPublicSuggested(data.playlists);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [publicSuggestions]);
 
   async function loadPersonalPlaylists() {
     if (personalLoaded || needsLogin || personalLoadingRef.current) return;
@@ -128,6 +146,7 @@ export function PlaylistPicker({
 
   function choosePlaylist(playlist: Playlist) {
     setSelectedPlaylist(playlist);
+    setSelectedIsPublic(publicSuggestions && tab === "suggested");
     setSelectedUrl(null);
     setImportError(null);
     setSyncMessage(null);
@@ -137,6 +156,7 @@ export function PlaylistPicker({
     const value = url.trim();
     if (!value) return;
     setSelectedPlaylist(null);
+    setSelectedIsPublic(false);
     setSelectedUrl(value);
     setImportError(null);
     setSyncMessage(null);
@@ -171,6 +191,14 @@ export function PlaylistPicker({
   }
 
   async function continueToGame() {
+    if (selectedIsPublic && selectedPlaylist) {
+      try {
+        await onPick({ playlistId: selectedPlaylist.id, name: selectedPlaylist.name, trackCount: 0, source: "public" });
+      } catch (e) {
+        setImportError((e as Error).message);
+      }
+      return;
+    }
     const source = selectedUrl ?? selectedPlaylist?.id;
     if (!source) return;
 
@@ -191,12 +219,14 @@ export function PlaylistPicker({
   const syncDisabled = listActionBusy || spotifyLimited;
   const selectedIsSaved =
     selectedPlaylist !== null && playlists.some((playlist) => playlist.id === selectedPlaylist.id);
-  const continueDisabled = listActionBusy || (spotifyLimited && !selectedIsSaved);
+  const continueDisabled = listActionBusy || (spotifyLimited && !selectedIsSaved && !selectedIsPublic);
   const message = importError ?? error ?? listError;
   const retryWait = formatRetryAfter(spotifyRetryAfter);
   const rawPlaylists =
     tab === "suggested"
-      ? SUGGESTED_PLAYLISTS
+      ? publicSuggestions
+        ? publicSuggested
+        : SUGGESTED_PLAYLISTS
       : tab === "recent"
         ? recentlyPlayed
         : playlists;
@@ -284,7 +314,7 @@ export function PlaylistPicker({
                     </span>
                     <span className="min-w-0 flex-1 truncate font-medium">{playlist.name}</span>
                   </button>
-                  {selectedPlaylist?.id === playlist.id && (
+                  {selectedPlaylist?.id === playlist.id && !selectedIsPublic && (
                     <button
                       type="button"
                       disabled={syncDisabled}
